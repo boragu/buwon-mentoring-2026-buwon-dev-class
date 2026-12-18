@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>과녁 사격 게임</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+            overflow: hidden;
+        }
+        .font-arcade {
+            font-family: 'Jua', sans-serif;
+        }
+        #gameArea {
+            background:
+                radial-gradient(circle at center, rgba(56, 189, 248, 0.08) 0%, rgba(15, 23, 42, 0.92) 75%),
+                linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+            background-size: auto, 40px 40px, 40px 40px;
+            cursor: crosshair;
+            position: relative;
+            overflow: hidden;
+        }
+        @keyframes targetPop {
+            0% { transform: translate(-50%, -50%) scale(0.2); opacity: 0; }
+            70% { transform: translate(-50%, -50%) scale(1.08); opacity: 1; }
+            100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+        }
+        @keyframes goldenGlow {
+            0%, 100% { filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.7)); }
+            50% { filter: drop-shadow(0 0 18px rgba(250, 204, 21, 1)); }
+        }
+        .target-pop {
+            transform: translate(-50%, -50%);
+            animation: targetPop 0.18s ease-out forwards;
+            transition: opacity 0.14s ease, transform 0.14s ease;
+        }
+        .golden-target {
+            transform: translate(-50%, -50%);
+            animation: targetPop 0.18s ease-out forwards, goldenGlow 0.9s ease-in-out infinite;
+            transition: opacity 0.14s ease, transform 0.14s ease;
+        }
+        @keyframes floatUp {
+            0% { transform: translate(-50%, -50%) scale(0.8); opacity: 1; }
+            100% { transform: translate(-50%, -170%) scale(1.1); opacity: 0; }
+        }
+        .score-popup {
+            position: absolute;
+            pointer-events: none;
+            font-family: 'Jua', sans-serif;
+            animation: floatUp 0.65s ease-out forwards;
+            z-index: 40;
+            white-space: nowrap;
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
+        }
+        @keyframes ripple {
+            0% { transform: translate(-50%, -50%) scale(0.3); opacity: 1; }
+            100% { transform: translate(-50%, -50%) scale(2.1); opacity: 0; }
+        }
+        .hit-ripple {
+            position: absolute;
+            border-radius: 9999px;
+            border: 4px solid;
+            pointer-events: none;
+            z-index: 30;
+            animation: ripple 0.38s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex items-center justify-center p-2 sm:p-4 text-white">
+
+    <div class="w-full max-w-4xl h-full max-h-[820px] flex flex-col bg-slate-900 rounded-3xl border-4 border-slate-700 shadow-2xl overflow-hidden">
+
+        <!-- 상단 HUD -->
+        <header class="px-3 sm:px-5 py-3 bg-slate-950/90 border-b-2 border-slate-700 flex items-center justify-between gap-2 shrink-0 z-20">
+            <div class="flex items-center gap-2 sm:gap-3">
+                <h1 class="font-arcade text-xl sm:text-2xl tracking-wide text-amber-300 drop-shadow">과녁 사격 게임</h1>
+                <span class="hidden md:inline-block bg-gradient-to-r from-sky-400 to-emerald-300 text-slate-950 font-arcade text-xs px-2 py-0.5 rounded-full shadow">거대 과녁 추가</span>
+            </div>
+
+            <div class="flex items-center gap-3 sm:gap-5">
+                <div class="text-center">
+                    <div class="text-[10px] sm:text-xs text-sky-400 font-bold">점수</div>
+                    <div id="scoreEl" class="font-arcade text-xl sm:text-2xl leading-none">0</div>
+                </div>
+                <div class="text-center">
+                    <div class="text-[10px] sm:text-xs text-amber-400 font-bold">최고 기록</div>
+                    <div id="bestScoreEl" class="font-arcade text-xl sm:text-2xl text-amber-300 leading-none">0</div>
+                </div>
+                <div class="text-center">
+                    <div class="text-[10px] sm:text-xs text-rose-400 font-bold">콤보</div>
+                    <div id="comboEl" class="font-arcade text-xl sm:text-2xl text-rose-300 leading-none">x1</div>
+                </div>
+                <div class="text-center min-w-[46px]">
+                    <div class="text-[10px] sm:text-xs text-emerald-400 font-bold">남은 시간</div>
+                    <div id="timeEl" class="font-arcade text-xl sm:text-2xl text-emerald-300 leading-none">60</div>
+                </div>
+                <button id="muteBtn" type="button" aria-label="음소거 토글"
+                    class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sm transition active:scale-95">
+                    🔊
+                </button>
+            </div>
+        </header>
+
+        <!-- 사격장 영역 -->
+        <main id="gameArea" class="flex-1 w-full relative">
+
+            <!-- 시작 오버레이 -->
+            <div id="startOverlay" class="absolute inset-0 bg-slate-950/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center z-30">
+                <span class="bg-gradient-to-r from-sky-400 to-emerald-200 text-slate-950 font-arcade text-sm px-3 py-1 rounded-full mb-2 shadow">일반 + 황금 + 거대 과녁</span>
+                <h2 class="font-arcade text-4xl sm:text-5xl text-yellow-300 drop-shadow-lg mb-3">과녁 사격 게임</h2>
+                <p class="text-slate-200 text-sm sm:text-base max-w-md mb-6 leading-relaxed">
+                    60초 동안 나타나는 과녁을 맞춰보세요!<br>
+                    <span class="text-rose-300 font-bold">일반 과녁(+10/+30)</span>, <span class="text-yellow-300 font-bold">황금 과녁(+50/+80)</span>,<br>
+                    그리고 큼직한 <span class="text-sky-300 font-bold">거대 과녁(+5/+15)</span>까지 등장합니다!
+                </p>
+                <button id="startBtn" type="button"
+                    class="font-arcade text-2xl px-10 py-4 rounded-2xl bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow-lg hover:brightness-110 active:scale-95 transition">
+                    시작하기
+                </button>
+            </div>
+
+            <!-- 종료 오버레이 -->
+            <div id="endOverlay" class="hidden absolute inset-0 bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center z-30">
+                <h2 class="font-arcade text-4xl sm:text-5xl text-amber-300 mb-4">게임 종료!</h2>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full max-w-lg mb-6">
+                    <div class="bg-slate-800/90 border border-slate-600 rounded-2xl p-3">
+                        <div class="text-xs text-sky-400 font-bold">최종 점수</div>
+                        <div id="finalScore" class="font-arcade text-2xl text-white">0</div>
+                    </div>
+                    <div class="bg-slate-800/90 border border-slate-600 rounded-2xl p-3">
+                        <div class="text-xs text-amber-400 font-bold">최고 기록</div>
+                        <div id="finalBest" class="font-arcade text-2xl text-amber-300">0</div>
+                    </div>
+                    <div class="bg-slate-800/90 border border-slate-600 rounded-2xl p-3">
+                        <div class="text-xs text-rose-400 font-bold">최대 콤보</div>
+                        <div id="finalCombo" class="font-arcade text-2xl text-rose-300">0</div>
+                    </div>
+                    <div class="bg-slate-800/90 border border-slate-600 rounded-2xl p-3">
+                        <div class="text-xs text-emerald-400 font-bold">명중 수</div>
+                        <div id="finalHits" class="font-arcade text-2xl text-emerald-300">0</div>
+                    </div>
+                </div>
+                <button id="restartBtn" type="button"
+                    class="font-arcade text-2xl px-10 py-4 rounded-2xl bg-gradient-to-b from-emerald-300 to-emerald-500 text-slate-950 shadow-lg hover:brightness-110 active:scale-95 transition">
+                    다시 하기
+                </button>
+            </div>
+
+        </main>
+
+        <!-- 하단 점수 안내 바 -->
+        <footer class="px-4 py-2 bg-slate-900/90 border-t-2 border-slate-700 flex flex-wrap items-center justify-center gap-3 sm:gap-6 text-xs sm:text-sm text-slate-300 shrink-0">
+            <div class="flex items-center gap-1.5">
+                <span class="w-3.5 h-3.5 rounded-full bg-rose-500 border border-white inline-block"></span>
+                <span>일반 <strong class="text-white">+10 / +30</strong></span>
+            </div>
+            <div class="flex items-center gap-1.5">
+                <span class="w-3.5 h-3.5 rounded-full bg-yellow-400 border border-amber-100 inline-block shadow-[0_0_6px_#facc15]"></span>
+                <span>황금 <strong class="text-yellow-300">+50 / +80</strong></span>
+            </div>
+            <div class="flex items-center gap-1.5">
+                <span class="w-5 h-5 rounded-full bg-sky-500 border-2 border-white inline-block"></span>
+                <span>거대 <strong class="text-sky-300">+5 / +15</strong></span>
+            </div>
+        </footer>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const gameArea = document.getElementById('gameArea');
+            const startOverlay = document.getElementById('startOverlay');
+            const endOverlay = document.getElementById('endOverlay');
+            const startBtn = document.getElementById('startBtn');
+            const restartBtn = document.getElementById('restartBtn');
+            const muteBtn = document.getElementById('muteBtn');
+
+            const scoreEl = document.getElementById('scoreEl');
+            const bestScoreEl = document.getElementById('bestScoreEl');
+            const comboEl = document.getElementById('comboEl');
+            const timeEl = document.getElementById('timeEl');
+
+            const finalScore = document.getElementById('finalScore');
+            const finalBest = document.getElementById('finalBest');
+            const finalCombo = document.getElementById('finalCombo');
+            const finalHits = document.getElementById('finalHits');
+
+            const GAME_DURATION = 60;
+            const BEST_SCORE_KEY = 'normal_giant_shooting_high_score';
+
+            let score = 0;
+            let bestScore = parseInt(localStorage.getItem(BEST_SCORE_KEY) || '0', 10);
+            let combo = 0;
+            let maxCombo = 0;
+            let hits = 0;
+            let timeLeft = GAME_DURATION;
+            let isPlaying = false;
+            let isMuted = false;
+
+            let timerInterval = null;
+            let spawnTimeout = null;
+            const activeTargets = new Set();
+
+            bestScoreEl.textContent = bestScore;
+
+            // Web Audio API 효과음
+            let audioCtx = null;
+            function playSound(type) {
+                if (isMuted) return;
+                try {
+                    if (!audioCtx) {
+                        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    }
+                    if (audioCtx.state === 'suspended') audioCtx.resume();
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    const now = audioCtx.currentTime;
+
+                    if (type === 'golden') {
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(660, now);
+                        osc.frequency.exponentialRampToValueAtTime(1180, now + 0.14);
+                        gain.gain.setValueAtTime(0.18, now);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+                        osc.start(now);
+                        osc.stop(now + 0.2);
+                    } else if (type === 'bullseye') {
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(540, now);
+                        osc.frequency.exponentialRampToValueAtTime(880, now + 0.1);
+                        gain.gain.setValueAtTime(0.16, now);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+                        osc.start(now);
+                        osc.stop(now + 0.15);
+                    } else if (type === 'hit') {
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(420, now);
+                        osc.frequency.exponentialRampToValueAtTime(240, now + 0.08);
+                        gain.gain.setValueAtTime(0.12, now);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+                        osc.start(now);
+                        osc.stop(now + 0.1);
+                    } else if (type === 'miss') {
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(160, now);
+                        osc.frequency.exponentialRampToValueAtTime(90, now + 0.12);
+                        gain.gain.setValueAtTime(0.08, now);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+                        osc.start(now);
+                        osc.stop(now + 0.13);
+                    }
+                } catch (e) {
+                    // 오디오 오류 무시
+                }
+            }
+
+            function getComboMultiplier() {
+                if (combo >= 12) return 4;
+                if (combo >= 7) return 3;
+                if (combo >= 3) return 2;
+                return 1;
+            }
+
+            function updateHUD() {
+                scoreEl.textContent = score;
+                bestScoreEl.textContent = bestScore;
+                comboEl.textContent = `x${getComboMultiplier()}`;
+                timeEl.textContent = timeLeft;
+            }
+
+            function showPopup(x, y, text, colorClass) {
+                const el = document.createElement('div');
+                el.className = `score-popup text-xl sm:text-2xl ${colorClass}`;
+                el.style.left = `${x}px`;
+                el.style.top = `${y}px`;
+                el.textContent = text;
+                gameArea.appendChild(el);
+                setTimeout(() => el.remove(), 680);
+            }
+
+            function showRipple(x, y, color) {
+                const el = document.createElement('div');
+                el.className = 'hit-ripple w-10 h-10';
+                el.style.left = `${x}px`;
+                el.style.top = `${y}px`;
+                el.style.borderColor = color;
+                gameArea.appendChild(el);
+                setTimeout(() => el.remove(), 400);
+            }
+
+            function createTargetSVG(targetType) {
+                if (targetType === 'golden') {
+                    return `
+                        <svg viewBox="0 0 100 100" class="w-full h-full pointer-events-none drop-shadow-md">
+                            <circle cx="50" cy="50" r="47" fill="#f59e0b" stroke="#fef08a" stroke-width="4"/>
+                            <circle cx="50" cy="50" r="33" fill="#fef08a"/>
+                            <circle cx="50" cy="50" r="20" fill="#f59e0b"/>
+                            <polygon points="50,35 54,45 65,46 57,53 59,64 50,58 41,64 43,53 35,46 46,45" fill="#ffffff"/>
+                        </svg>
+                    `;
+                }
+                if (targetType === 'giant') {
+                    return `
+                        <svg viewBox="0 0 100 100" class="w-full h-full pointer-events-none drop-shadow-xl">
+                            <circle cx="50" cy="50" r="48" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="3"/>
+                            <circle cx="50" cy="50" r="36" fill="#ffffff"/>
+                            <circle cx="50" cy="50" r="24" fill="#0ea5e9"/>
+                            <circle cx="50" cy="50" r="12" fill="#facc15"/>
+                        </svg>
+                    `;
+                }
+                return `
+                    <svg viewBox="0 0 100 100" class="w-full h-full pointer-events-none drop-shadow-lg">
+                        <circle cx="50" cy="50" r="47" fill="#ef4444" stroke="#ffffff" stroke-width="3"/>
+                        <circle cx="50" cy="50" r="33" fill="#ffffff"/>
+                        <circle cx="50" cy="50" r="20" fill="#ef4444"/>
+                        <circle cx="50" cy="50" r="9" fill="#facc15"/>
+                    </svg>
+                `;
+            }
+
+            function spawnTarget() {
+                if (!isPlaying) return;
+
+                const areaRect = gameArea.getBoundingClientRect();
+                const rand = Math.random();
+                let targetType = 'normal';
+                if (rand < 0.20) {
+                    targetType = 'golden';
+                } else if (rand < 0.45) {
+                    targetType = 'giant';
+                }
+
+                const baseSize = window.innerWidth < 640 ? 66 : 82;
+                let size = baseSize;
+                if (targetType === 'golden') {
+                    size = Math.round(baseSize * 0.85);
+                } else if (targetType === 'giant') {
+                    size = Math.round(baseSize * 1.85);
+                }
+
+                const pad = size / 2 + 12;
+                const topPad = pad + 16;
+                const maxX = Math.max(pad + 10, areaRect.width - pad);
+                const maxY = Math.max(topPad + 10, areaRect.height - pad);
+
+                const x = pad + Math.random() * (maxX - pad);
+                const y = topPad + Math.random() * (maxY - topPad);
+
+                const target = document.createElement('div');
+                target.className = targetType === 'golden'
+                    ? 'golden-target absolute rounded-full flex items-center justify-center'
+                    : 'target-pop absolute rounded-full flex items-center justify-center';
+                target.style.width = `${size}px`;
+                target.style.height = `${size}px`;
+                target.style.left = `${x}px`;
+                target.style.top = `${y}px`;
+                target.style.zIndex = targetType === 'golden' ? '20' : (targetType === 'giant' ? '12' : '15');
+                target.innerHTML = createTargetSVG(targetType);
+
+                const speedFactor = Math.max(0.65, timeLeft / GAME_DURATION);
+                let lifetime = 1550 + 1100 * speedFactor;
+                if (targetType === 'golden') {
+                    lifetime = 1350;
+                } else if (targetType === 'giant') {
+                    lifetime = 2100 + 800 * speedFactor;
+                }
+
+                let removed = false;
+                const removeTarget = (missed) => {
+                    if (removed) return;
+                    removed = true;
+                    activeTargets.delete(target);
+                    target.style.opacity = '0';
+                    target.style.transform = 'translate(-50%, -50%) scale(0.2)';
+                    setTimeout(() => target.remove(), 140);
+
+                    if (missed && isPlaying && targetType !== 'golden') {
+                        combo = 0;
+                        updateHUD();
+                    }
+                };
+
+                const lifeTimer = setTimeout(() => removeTarget(true), lifetime);
+
+                target.addEventListener('pointerdown', (e) => {
+                    e.stopPropagation();
+                    if (!isPlaying || removed) return;
+                    clearTimeout(lifeTimer);
+
+                    const rect = target.getBoundingClientRect();
+                    const cx = rect.left + rect.width / 2;
+                    const cy = rect.top + rect.height / 2;
+                    const dist = Math.hypot(e.clientX - cx, e.clientY - cy);
+                    const ratio = dist / (rect.width / 2);
+
+                    combo += 1;
+                    hits += 1;
+                    if (combo > maxCombo) maxCombo = combo;
+                    const mult = getComboMultiplier();
+
+                    let basePoints = 10;
+                    let label = '';
+                    let colorClass = 'text-sky-200';
+                    let rippleColor = '#f87171';
+
+                    if (targetType === 'golden') {
+                        basePoints = ratio <= 0.4 ? 80 : 50;
+                        label = ratio <= 0.4 ? `황금 정중앙! +${basePoints * mult}` : `보너스! +${basePoints * mult}`;
+                        colorClass = 'text-yellow-300';
+                        rippleColor = '#facc15';
+                        playSound('golden');
+                    } else if (targetType === 'giant') {
+                        basePoints = ratio <= 0.3 ? 15 : 5;
+                        label = ratio <= 0.3 ? `거대 정중앙! +${basePoints * mult}` : `거대 명중! +${basePoints * mult}`;
+                        colorClass = 'text-sky-300';
+                        rippleColor = '#38bdf8';
+                        playSound(ratio <= 0.3 ? 'bullseye' : 'hit');
+                    } else if (ratio <= 0.36) {
+                        basePoints = 30;
+                        label = `명중! +${basePoints * mult}`;
+                        colorClass = 'text-emerald-300';
+                        rippleColor = '#34d399';
+                        playSound('bullseye');
+                    } else {
+                        basePoints = 10;
+                        label = `+${basePoints * mult}`;
+                        colorClass = 'text-sky-200';
+                        rippleColor = '#f87171';
+                        playSound('hit');
+                    }
+
+                    score += basePoints * mult;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        localStorage.setItem(BEST_SCORE_KEY, String(bestScore));
+                    }
+
+                    const localX = e.clientX - areaRect.left;
+                    const localY = e.clientY - areaRect.top;
+                    showPopup(localX, localY, label, colorClass);
+                    showRipple(localX, localY, rippleColor);
+
+                    updateHUD();
+                    removeTarget(false);
+                });
+
+                gameArea.appendChild(target);
+                activeTargets.add(target);
+            }
+
+            function scheduleNextSpawn() {
+                if (!isPlaying) return;
+                spawnTarget();
+                const progress = 1 - (timeLeft / GAME_DURATION);
+                const delay = Math.max(420, 920 - progress * 380) + Math.random() * 220;
+                spawnTimeout = setTimeout(scheduleNextSpawn, delay);
+            }
+
+            function clearAllTargets() {
+                activeTargets.forEach((t) => t.remove());
+                activeTargets.clear();
+            }
+
+            function startGame() {
+                clearTimeout(spawnTimeout);
+                clearInterval(timerInterval);
+                clearAllTargets();
+
+                score = 0;
+                combo = 0;
+                maxCombo = 0;
+                hits = 0;
+                timeLeft = GAME_DURATION;
+                isPlaying = true;
+
+                startOverlay.classList.add('hidden');
+                endOverlay.classList.add('hidden');
+                updateHUD();
+
+                timerInterval = setInterval(() => {
+                    timeLeft -= 1;
+                    updateHUD();
+                    if (timeLeft <= 0) {
+                        endGame();
+                    }
+                }, 1000);
+
+                scheduleNextSpawn();
+            }
+
+            function endGame() {
+                isPlaying = false;
+                clearTimeout(spawnTimeout);
+                clearInterval(timerInterval);
+                clearAllTargets();
+
+                finalScore.textContent = score;
+                finalBest.textContent = bestScore;
+                finalCombo.textContent = maxCombo;
+                finalHits.textContent = hits;
+                endOverlay.classList.remove('hidden');
+            }
+
+            gameArea.addEventListener('pointerdown', () => {
+                if (!isPlaying) return;
+                combo = 0;
+                updateHUD();
+                playSound('miss');
+            });
+
+            startBtn.addEventListener('click', startGame);
+            restartBtn.addEventListener('click', startGame);
+            muteBtn.addEventListener('click', () => {
+                isMuted = !isMuted;
+                muteBtn.textContent = isMuted ? '🔇' : '🔊';
+            });
+        });
+    </script>
+</body>
+</html>

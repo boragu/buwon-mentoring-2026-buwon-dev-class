@@ -1,0 +1,1610 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>얼불춤 버그판 - BUG / MOD EDITION</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #070614;
+      font-family: 'Noto Sans KR', sans-serif;
+      color: #fff;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    /* 네온 글리치 타이틀 애니메이션 */
+    .glitch-title {
+      position: relative;
+      text-shadow:
+        -2px 0 rgba(255, 0, 128, 0.85),
+        2px 0 rgba(0, 255, 255, 0.85),
+        0 0 24px rgba(255, 94, 58, 0.65);
+      animation: glitchJitter 2.6s infinite;
+    }
+    @keyframes glitchJitter {
+      0%, 92%, 100% { transform: translate(0, 0); }
+      93% { transform: translate(-2px, 1px); }
+      94% { transform: translate(2px, -1px); }
+      95% { transform: translate(-1px, -2px); }
+      96% { transform: translate(1px, 2px); }
+    }
+    .glass-panel {
+      background: rgba(14, 15, 36, 0.82);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+    }
+    .cheat-btn-glow {
+      background: linear-gradient(135deg, rgba(236, 72, 153, 0.35), rgba(6, 182, 212, 0.35));
+      border: 1px solid rgba(244, 114, 182, 0.65);
+      box-shadow: 0 0 18px rgba(236, 72, 153, 0.45), 0 0 12px rgba(34, 211, 238, 0.35);
+    }
+    .stage-btn {
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+    .stage-btn:hover {
+      transform: translateY(-2px) scale(1.02);
+      border-color: rgba(255, 255, 255, 0.45);
+    }
+    .stage-btn:active {
+      transform: scale(0.98);
+    }
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-6px); }
+    }
+    .float-slow {
+      animation: floatSlow 3s ease-in-out infinite;
+    }
+    /* 토글 스위치 커스텀 */
+    .toggle-switch {
+      position: relative;
+      width: 42px;
+      height: 22px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.16);
+      transition: background 0.2s ease;
+      flex-shrink: 0;
+    }
+    .toggle-switch::after {
+      content: '';
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.2s ease;
+    }
+    .toggle-on {
+      background: linear-gradient(90deg, #ec4899, #22d3ee);
+      box-shadow: 0 0 10px rgba(34, 211, 238, 0.6);
+    }
+    .toggle-on::after {
+      transform: translateX(20px);
+    }
+    /* 범위 슬라이더 스타일 */
+    input[type="range"].mod-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+      outline: none;
+    }
+    input[type="range"].mod-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #f472b6, #22d3ee);
+      border: 2px solid #fff;
+      cursor: pointer;
+      box-shadow: 0 0 10px rgba(244, 114, 182, 0.8);
+    }
+  </style>
+</head>
+<body class="relative w-full h-full">
+
+  <!-- 게임 캔버스 -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- 우측 상단 접이식 플로팅 치트 패널 -->
+  <div id="cheatWrapper" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-50 flex flex-col items-end gap-2">
+    <button id="cheatToggleBtn" class="cheat-btn-glow px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black tracking-wide text-white flex items-center gap-1.5 hover:brightness-110 transition">
+      <span>⚡</span>
+      <span>치트 / 모드</span>
+    </button>
+
+    <div id="cheatPanel" class="hidden glass-panel w-[275px] sm:w-[300px] rounded-2xl p-4 flex flex-col gap-3 text-xs border-pink-400/40 max-h-[82vh] overflow-y-auto">
+      <div class="flex items-center justify-between pb-2 border-b border-white/10">
+        <span class="font-black text-sm bg-gradient-to-r from-pink-400 to-cyan-300 bg-clip-text text-transparent">BUG / MOD 메뉴</span>
+        <span class="text-[10px] px-2 py-0.5 rounded-full bg-pink-500/25 border border-pink-400/40 text-pink-200 font-bold">활성</span>
+      </div>
+
+      <!-- 1. 오토플레이 -->
+      <button type="button" data-cheat="autoPlay" class="cheat-row w-full flex items-center justify-between p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-transparent transition">
+        <span class="font-bold text-slate-100">🤖 오토플레이 (Auto)</span>
+        <div class="flex items-center gap-2">
+          <span id="lbl-autoPlay" class="text-[10px] font-black text-slate-400 w-7 text-right">OFF</span>
+          <span id="sw-autoPlay" class="toggle-switch"></span>
+        </div>
+      </button>
+
+      <!-- 2. 무적(노미스) 모드 -->
+      <button type="button" data-cheat="godMode" class="cheat-row w-full flex items-center justify-between p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-transparent transition">
+        <span class="font-bold text-slate-100">🛡️ 무적 (노미스) 모드</span>
+        <div class="flex items-center gap-2">
+          <span id="lbl-godMode" class="text-[10px] font-black text-slate-400 w-7 text-right">OFF</span>
+          <span id="sw-godMode" class="toggle-switch"></span>
+        </div>
+      </button>
+
+      <!-- 3. 무조건 완벽! 판정 -->
+      <button type="button" data-cheat="allPerfect" class="cheat-row w-full flex items-center justify-between p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-transparent transition">
+        <span class="font-bold text-slate-100">✨ 무조건 '완벽!' 판정</span>
+        <div class="flex items-center gap-2">
+          <span id="lbl-allPerfect" class="text-[10px] font-black text-slate-400 w-7 text-right">OFF</span>
+          <span id="sw-allPerfect" class="toggle-switch"></span>
+        </div>
+      </button>
+
+      <!-- 4. 치트 파티클 / 글리치 이펙트 -->
+      <button type="button" data-cheat="glitchFx" class="cheat-row w-full flex items-center justify-between p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-transparent transition">
+        <span class="font-bold text-slate-100">🌈 글리치 폭발 이펙트</span>
+        <div class="flex items-center gap-2">
+          <span id="lbl-glitchFx" class="text-[10px] font-black text-slate-400 w-7 text-right">OFF</span>
+          <span id="sw-glitchFx" class="toggle-switch"></span>
+        </div>
+      </button>
+
+      <!-- 5. 속도(BPM 배속) 조절 슬라이더 -->
+      <div class="p-2.5 rounded-xl bg-white/5 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-slate-100">⏩ 속도 (BPM 배속)</span>
+          <span id="speedValue" class="font-black text-cyan-300">1.00x</span>
+        </div>
+        <input id="speedSlider" type="range" min="0.25" max="1000.0" step="0.25" value="1.0" class="mod-slider" />
+        <div class="flex justify-between text-[10px] text-slate-400">
+          <span>0.25x</span>
+          <span>1.0x</span>
+          <span>10x</span>
+          <span class="text-amber-300 font-bold">1000x</span>
+        </div>
+        <!-- 빠른 배속 프리셋 버튼 -->
+        <div class="grid grid-cols-6 gap-1 pt-0.5">
+          <button data-speed="0.5" class="speed-preset py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-slate-200 transition">0.5x</button>
+          <button data-speed="1.0" class="speed-preset py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-slate-200 transition">1x</button>
+          <button data-speed="2.0" class="speed-preset py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-slate-200 transition">2x</button>
+          <button data-speed="4.0" class="speed-preset py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-slate-200 transition">4x</button>
+          <button data-speed="10.0" class="speed-preset py-1 rounded-lg bg-gradient-to-r from-pink-500/80 to-orange-500/80 hover:brightness-110 border border-pink-300/60 text-[10px] font-black text-white shadow-[0_0_10px_rgba(236,72,153,0.55)] transition">10x</button>
+          <button data-speed="1000.0" class="speed-preset py-1 rounded-lg bg-gradient-to-r from-amber-400 via-rose-500 to-purple-600 hover:brightness-110 border border-yellow-200/80 text-[9px] font-black text-white shadow-[0_0_12px_rgba(251,191,36,0.75)] transition">1000x</button>
+        </div>
+      </div>
+
+      <!-- 6. 스테이지 즉시 이동 -->
+      <div class="p-2.5 rounded-xl bg-white/5 flex flex-col gap-2">
+        <span class="font-bold text-slate-100">🚀 스테이지 즉시 이동</span>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button data-jump="0" class="py-1.5 rounded-lg bg-orange-500/25 hover:bg-orange-500/40 border border-orange-400/40 font-bold text-orange-200 transition">1단계</button>
+          <button data-jump="1" class="py-1.5 rounded-lg bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/40 font-bold text-pink-200 transition">2단계</button>
+          <button data-jump="2" class="py-1.5 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/40 border border-cyan-400/40 font-bold text-cyan-200 transition">3단계</button>
+        </div>
+      </div>
+
+      <!-- 7. 강제 클리어 -->
+      <button id="forceClearBtn" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:brightness-110 font-black text-white shadow-lg transition">
+        🏆 현재 스테이지 강제 클리어
+      </button>
+    </div>
+  </div>
+
+  <!-- 플레이 중 상단 HUD -->
+  <div id="hud" class="hidden pointer-events-none fixed inset-x-0 top-0 z-20 p-3 sm:p-4 pr-32 sm:pr-44 flex flex-col gap-2">
+    <div class="w-full max-w-3xl flex items-center justify-between gap-2 sm:gap-3">
+      <!-- 왼쪽: 메뉴 & 음소거 -->
+      <div class="flex items-center gap-1.5 pointer-events-auto">
+        <button id="menuBtn" class="glass-panel px-2.5 py-2 rounded-xl text-xs font-bold text-slate-100 hover:bg-white/10 transition flex items-center gap-1">
+          <span>↩</span>
+          <span class="hidden sm:inline">메뉴</span>
+        </button>
+        <button id="muteBtn" class="glass-panel px-2.5 py-2 rounded-xl text-xs font-bold text-slate-100 hover:bg-white/10 transition" title="음소거 전환">
+          🔊
+        </button>
+      </div>
+
+      <!-- 중앙: 스테이지 이름 & 진행률 바 -->
+      <div class="flex-1 max-w-sm flex flex-col items-center gap-1">
+        <div class="w-full flex items-center justify-between text-[11px] font-bold tracking-wide text-slate-200 px-1">
+          <span id="hudStageName" class="truncate">1단계: 기본 직선</span>
+          <span id="hudProgressText" class="text-cyan-300 ml-2">0%</span>
+        </div>
+        <div class="w-full h-2.5 bg-white/10 rounded-full overflow-hidden border border-white/15">
+          <div id="hudProgressBar" class="h-full w-0 bg-gradient-to-r from-orange-500 via-pink-500 to-cyan-400 rounded-full transition-all duration-150"></div>
+        </div>
+      </div>
+
+      <!-- 오른쪽: BPM & 콤보 & 정확도 -->
+      <div class="hidden sm:flex items-center gap-1.5">
+        <div class="glass-panel px-2.5 py-1.5 rounded-xl text-right">
+          <div class="text-[9px] text-slate-400 font-bold leading-none">BPM</div>
+          <div id="hudBpm" class="text-xs font-black text-orange-400">100</div>
+        </div>
+        <div class="glass-panel px-2.5 py-1.5 rounded-xl text-right">
+          <div class="text-[9px] text-slate-400 font-bold leading-none">콤보</div>
+          <div id="hudCombo" class="text-xs font-black text-pink-300">0</div>
+        </div>
+        <div class="glass-panel px-2.5 py-1.5 rounded-xl text-right">
+          <div class="text-[9px] text-slate-400 font-bold leading-none">정확도</div>
+          <div id="hudAcc" class="text-xs font-black text-cyan-300">100%</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 시작 안내 배지 -->
+    <div id="readyBanner" class="hidden self-center mt-2 glass-panel px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold text-amber-200 animate-pulse">
+      클릭 또는 아무 키나 눌러 시작하세요!
+    </div>
+
+    <!-- 활성 치트 배지 표시줄 -->
+    <div id="activeCheatBadges" class="flex flex-wrap items-center gap-1.5 max-w-3xl"></div>
+  </div>
+
+  <!-- 시작 화면 (타이틀 & 스테이지 선택) -->
+  <div id="startScreen" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/35">
+    <div class="glass-panel w-full max-w-xl rounded-3xl p-6 sm:p-8 flex flex-col items-center text-center gap-5 border-pink-400/30">
+      <div class="float-slow flex flex-col items-center gap-2">
+        <div class="flex items-center gap-2 mb-1">
+          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black tracking-widest bg-gradient-to-r from-pink-500 to-cyan-400 text-black">
+            BUG / MOD EDITION
+          </span>
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="w-5 h-5 rounded-full bg-gradient-to-br from-yellow-300 via-orange-500 to-red-600 shadow-[0_0_18px_#ff5500]"></span>
+          <span class="w-8 h-[2px] bg-gradient-to-r from-orange-400 to-cyan-400"></span>
+          <span class="w-5 h-5 rounded-full bg-gradient-to-br from-white via-cyan-300 to-blue-600 shadow-[0_0_18px_#00d4ff]"></span>
+        </div>
+        <h1 class="text-4xl sm:text-5xl font-black tracking-tight glitch-title">얼불춤 버그판</h1>
+        <p class="text-xs sm:text-sm text-slate-300 font-medium">A Dance of Fire and Ice — 치트 &amp; 모드 에디션</p>
+      </div>
+
+      <!-- 스테이지 선택 목록 -->
+      <div class="w-full flex flex-col gap-3">
+        <button data-stage="0" class="stage-btn w-full p-4 rounded-2xl bg-gradient-to-r from-orange-500/20 to-amber-500/10 border border-orange-400/35 flex items-center justify-between text-left">
+          <div>
+            <div class="text-sm sm:text-base font-black text-orange-200">1단계: 기본 직선</div>
+            <div class="text-xs text-slate-300 mt-0.5">일정한 박자로 직진하며 감을 잡는 단계</div>
+          </div>
+          <div class="px-3 py-1 rounded-full bg-orange-500/30 border border-orange-400/40 text-xs font-black text-orange-200">100 BPM</div>
+        </button>
+
+        <button data-stage="1" class="stage-btn w-full p-4 rounded-2xl bg-gradient-to-r from-pink-500/20 to-purple-500/10 border border-pink-400/35 flex items-center justify-between text-left">
+          <div>
+            <div class="text-sm sm:text-base font-black text-pink-200">2단계: 꺾이는 길</div>
+            <div class="text-xs text-slate-300 mt-0.5">90도 직각 코너가 섞인 리듬 패턴</div>
+          </div>
+          <div class="px-3 py-1 rounded-full bg-pink-500/30 border border-pink-400/40 text-xs font-black text-pink-200">120 BPM</div>
+        </button>
+
+        <button data-stage="2" class="stage-btn w-full p-4 rounded-2xl bg-gradient-to-r from-cyan-500/20 to-blue-500/10 border border-cyan-400/35 flex items-center justify-between text-left">
+          <div>
+            <div class="text-sm sm:text-base font-black text-cyan-200">3단계: 불꽃의 춤</div>
+            <div class="text-xs text-slate-300 mt-0.5">45도 / 135도 / 반전(소용돌이) 변칙 패턴</div>
+          </div>
+          <div class="px-3 py-1 rounded-full bg-cyan-500/30 border border-cyan-400/40 text-xs font-black text-cyan-200">140 BPM</div>
+        </button>
+      </div>
+
+      <!-- 조작법 안내 -->
+      <div class="w-full pt-2 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-300">
+        <span>🎮 우측 상단 <b>치트 / 모드</b> 버튼으로 버그 기능 ON/OFF!</span>
+        <button id="startMuteBtn" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-100 font-bold transition">
+          🔊 소리 켜짐
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 클리어 / 게임오버 모달 -->
+  <div id="resultModal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/55">
+    <div class="glass-panel w-full max-w-md rounded-3xl p-6 sm:p-7 flex flex-col items-center text-center gap-5 border-cyan-400/30">
+      <div class="flex flex-col gap-1">
+        <h2 id="resultTitle" class="text-3xl font-black tracking-tight">게임 오버</h2>
+        <p id="resultSubtitle" class="text-sm text-slate-300">리듬을 놓쳤습니다!</p>
+      </div>
+
+      <!-- 핵심 지표 -->
+      <div class="w-full grid grid-cols-3 gap-2.5">
+        <div class="p-3 rounded-2xl bg-white/5 border border-white/10">
+          <div class="text-[10px] text-slate-400 font-bold">달성률</div>
+          <div id="resProgress" class="text-xl font-black text-orange-300 mt-0.5">0%</div>
+        </div>
+        <div class="p-3 rounded-2xl bg-white/5 border border-white/10">
+          <div class="text-[10px] text-slate-400 font-bold">정확도</div>
+          <div id="resAccuracy" class="text-xl font-black text-cyan-300 mt-0.5">0%</div>
+        </div>
+        <div class="p-3 rounded-2xl bg-white/5 border border-white/10">
+          <div class="text-[10px] text-slate-400 font-bold">최대 콤보</div>
+          <div id="resMaxCombo" class="text-xl font-black text-pink-300 mt-0.5">0</div>
+        </div>
+      </div>
+
+      <!-- 판정 통계 -->
+      <div class="w-full grid grid-cols-4 gap-2 text-center">
+        <div class="p-2 rounded-xl bg-emerald-500/15 border border-emerald-400/25">
+          <div class="text-[10px] font-bold text-emerald-300">완벽!</div>
+          <div id="statPerfect" class="text-base font-black text-white">0</div>
+        </div>
+        <div class="p-2 rounded-xl bg-sky-500/15 border border-sky-400/25">
+          <div class="text-[10px] font-bold text-sky-300">좋음</div>
+          <div id="statGood" class="text-base font-black text-white">0</div>
+        </div>
+        <div class="p-2 rounded-xl bg-amber-500/15 border border-amber-400/25">
+          <div class="text-[10px] font-bold text-amber-300">빠름!</div>
+          <div id="statEarly" class="text-base font-black text-white">0</div>
+        </div>
+        <div class="p-2 rounded-xl bg-rose-500/15 border border-rose-400/25">
+          <div class="text-[10px] font-bold text-rose-300">느림!</div>
+          <div id="statLate" class="text-base font-black text-white">0</div>
+        </div>
+      </div>
+
+      <!-- 버튼 영역 -->
+      <div class="w-full flex flex-col sm:flex-row gap-2.5">
+        <button id="retryBtn" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-orange-500 to-pink-500 hover:brightness-110 font-black text-sm shadow-lg transition">
+          ↻ 다시 하기
+        </button>
+        <button id="nextStageBtn" class="hidden flex-1 py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-500 hover:brightness-110 font-black text-sm shadow-lg transition">
+          다음 스테이지 →
+        </button>
+        <button id="modalMenuBtn" class="py-3 px-4 rounded-xl bg-white/10 hover:bg-white/20 font-bold text-sm transition">
+          메뉴
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // ============================================================
+      // 1. 캔버스 및 기본 상수 설정
+      // ============================================================
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+
+      const TILE_DIST = 92;        // 타일 중심 간 거리 (공전 반지름)
+      const PLANET_RADIUS = 16;    // 행성 반지름
+      const TILE_SIZE = 44;        // 타일 사각형 크기
+
+      // 판정 허용 각도 (라디안)
+      const PERFECT_ANGLE = 0.24;
+      const GOOD_ANGLE = 0.44;
+      const MISS_EARLY_ANGLE = 0.85;
+      const MISS_LATE_ANGLE = 0.56;
+
+      // 버그판 치트 상태
+      const cheats = {
+        autoPlay: false,
+        godMode: false,
+        allPerfect: false,
+        glitchFx: false,
+        speedMult: 1.0
+      };
+
+      // DOM 요소
+      const startScreen = document.getElementById('startScreen');
+      const hud = document.getElementById('hud');
+      const readyBanner = document.getElementById('readyBanner');
+      const hudStageName = document.getElementById('hudStageName');
+      const hudProgressText = document.getElementById('hudProgressText');
+      const hudProgressBar = document.getElementById('hudProgressBar');
+      const hudBpm = document.getElementById('hudBpm');
+      const hudCombo = document.getElementById('hudCombo');
+      const hudAcc = document.getElementById('hudAcc');
+      const muteBtn = document.getElementById('muteBtn');
+      const startMuteBtn = document.getElementById('startMuteBtn');
+      const menuBtn = document.getElementById('menuBtn');
+
+      const cheatToggleBtn = document.getElementById('cheatToggleBtn');
+      const cheatPanel = document.getElementById('cheatPanel');
+      const activeCheatBadges = document.getElementById('activeCheatBadges');
+      const speedSlider = document.getElementById('speedSlider');
+      const speedValue = document.getElementById('speedValue');
+      const forceClearBtn = document.getElementById('forceClearBtn');
+
+      const resultModal = document.getElementById('resultModal');
+      const resultTitle = document.getElementById('resultTitle');
+      const resultSubtitle = document.getElementById('resultSubtitle');
+      const resProgress = document.getElementById('resProgress');
+      const resAccuracy = document.getElementById('resAccuracy');
+      const resMaxCombo = document.getElementById('resMaxCombo');
+      const statPerfect = document.getElementById('statPerfect');
+      const statGood = document.getElementById('statGood');
+      const statEarly = document.getElementById('statEarly');
+      const statLate = document.getElementById('statLate');
+      const retryBtn = document.getElementById('retryBtn');
+      const nextStageBtn = document.getElementById('nextStageBtn');
+      const modalMenuBtn = document.getElementById('modalMenuBtn');
+
+      // ============================================================
+      // 2. Web Audio API 신디사이저 오디오 엔진
+      // ============================================================
+      class AudioEngine {
+        constructor() {
+          this.ctx = null;
+          this.muted = false;
+          this.beatCount = 0;
+          this.scale = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25];
+        }
+
+        ensureContext() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+              this.ctx = new AudioCtx();
+            }
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume();
+          }
+        }
+
+        toggleMute() {
+          this.muted = !this.muted;
+          const icon = this.muted ? '🔇' : '🔊';
+          muteBtn.textContent = icon;
+          startMuteBtn.textContent = this.muted ? '🔇 소리 꺼짐' : '🔊 소리 켜짐';
+        }
+
+        playHit(type = 'perfect') {
+          if (this.muted) return;
+          this.ensureContext();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+
+          osc.type = type === 'perfect' ? 'triangle' : 'sine';
+          const baseFreq = type === 'perfect' ? 980 : (type === 'good' ? 760 : 540);
+          osc.frequency.setValueAtTime(baseFreq, now);
+          osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.35, now + 0.06);
+
+          gain.gain.setValueAtTime(0.28, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.08);
+        }
+
+        playBeat(stageIdx) {
+          if (this.muted) return;
+          this.ensureContext();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const step = this.beatCount % 8;
+
+          if (step % 2 === 0) {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(145, now);
+            osc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+            gain.gain.setValueAtTime(0.32, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.17);
+          }
+
+          if (step % 4 === 2) {
+            this.playNoise(now, 0.09, 1400, 0.16);
+          }
+
+          this.playNoise(now, 0.035, 6500, 0.06);
+
+          const patterns = [
+            [0, 2, 3, 2, 4, 3, 2, 1],
+            [0, 3, 4, 5, 4, 3, 2, 4],
+            [2, 4, 5, 7, 5, 4, 3, 6]
+          ];
+          const noteIdx = patterns[stageIdx % patterns.length][step];
+          const freq = this.scale[noteIdx] * (stageIdx === 2 ? 1.12 : 1.0);
+
+          const mOsc = this.ctx.createOscillator();
+          const mGain = this.ctx.createGain();
+          mOsc.type = stageIdx === 2 ? 'sawtooth' : 'triangle';
+          mOsc.frequency.setValueAtTime(freq, now);
+
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(1600, now);
+
+          mGain.gain.setValueAtTime(0.075, now);
+          mGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+          mOsc.connect(filter);
+          filter.connect(mGain);
+          mGain.connect(this.ctx.destination);
+          mOsc.start(now);
+          mOsc.stop(now + 0.24);
+
+          this.beatCount++;
+        }
+
+        playNoise(time, duration, freq, volume) {
+          const bufferSize = Math.floor(this.ctx.sampleRate * duration);
+          const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = buffer;
+
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'highpass';
+          filter.frequency.setValueAtTime(freq, time);
+
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(volume, time);
+          gain.gain.exponentialRampToValueAtTime(0.001, time + duration);
+
+          noise.connect(filter);
+          filter.connect(gain);
+          gain.connect(this.ctx.destination);
+          noise.start(time);
+        }
+
+        playClear() {
+          if (this.muted) return;
+          this.ensureContext();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const chord = [523.25, 659.25, 783.99, 1046.5];
+          chord.forEach((f, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            const t = now + idx * 0.08;
+            osc.frequency.setValueAtTime(f, t);
+            gain.gain.setValueAtTime(0.18, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.62);
+          });
+        }
+
+        playFail() {
+          if (this.muted) return;
+          this.ensureContext();
+          if (!this.ctx) return;
+
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(220, now);
+          osc.frequency.exponentialRampToValueAtTime(65, now + 0.45);
+          gain.gain.setValueAtTime(0.22, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.5);
+        }
+      }
+
+      const audio = new AudioEngine();
+
+      // ============================================================
+      // 3. 스테이지 정의
+      // ============================================================
+      const STAGES = [
+        {
+          name: '1단계: 기본 직선',
+          bpm: 100,
+          tiles: Array(24).fill(0).map(() => ({ deg: 0, swirl: false }))
+        },
+        {
+          name: '2단계: 꺾이는 길',
+          bpm: 120,
+          tiles: [
+            0, 0, 0, 0,
+            -90, -90, 0, 0,
+            90, 90, 0, 0,
+            -90, 0, -90, 0,
+            90, 0, 90, 0,
+            0, -90, 0, 90,
+            0, 0, 0, 0
+          ].map(deg => ({ deg, swirl: false }))
+        },
+        {
+          name: '3단계: 불꽃의 춤',
+          bpm: 140,
+          tiles: [
+            { deg: 0 }, { deg: 0 }, { deg: -45 }, { deg: -45 },
+            { deg: 0 }, { deg: 45 }, { deg: 45 }, { deg: 0, swirl: true },
+            { deg: -90 }, { deg: -45 }, { deg: 0 }, { deg: 45 },
+            { deg: 0 }, { deg: 0, swirl: true }, { deg: -135 }, { deg: -90 },
+            { deg: 0 }, { deg: 45 }, { deg: 0 }, { deg: -45 },
+            { deg: 0, swirl: true }, { deg: 90 }, { deg: 0 }, { deg: -90 },
+            { deg: -45 }, { deg: 0 }, { deg: 45 }, { deg: 0 },
+            { deg: 0 }, { deg: 0 }
+          ]
+        }
+      ];
+
+      // ============================================================
+      // 4. 게임 상태 변수
+      // ============================================================
+      let width = window.innerWidth;
+      let height = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      let gameState = 'menu';
+      let currentStageIdx = 0;
+      let tiles = [];
+      let currentTileIdx = 0;
+      let pivotIsFire = true;
+      let orbitDir = 1;
+      let orbitAngle = Math.PI;
+      let targetAngle = 0;
+      let angularSpeed = 0;
+      let traveledAngle = 0;
+      let expectedAngle = 0;
+
+      let camX = 0;
+      let camY = 0;
+      let beatPulse = 0;
+      let screenShake = 0;
+      let glitchHue = 0;
+      let glitchFlash = 0;
+
+      let stats = { perfect: 0, good: 0, early: 0, late: 0 };
+      let combo = 0;
+      let maxCombo = 0;
+
+      let particles = [];
+      let popups = [];
+      let fireTrail = [];
+      let iceTrail = [];
+      let stars = [];
+      let beatAccum = 0;
+
+      // ============================================================
+      // 5. 배경 별빛 생성 및 리사이즈
+      // ============================================================
+      function initStars() {
+        stars = [];
+        for (let i = 0; i < 95; i++) {
+          stars.push({
+            x: Math.random(),
+            y: Math.random(),
+            r: Math.random() * 1.9 + 0.5,
+            alpha: Math.random() * 0.7 + 0.2,
+            speed: Math.random() * 0.4 + 0.15,
+            phase: Math.random() * Math.PI * 2,
+            color: Math.random() > 0.7 ? '#7ce8ff' : (Math.random() > 0.5 ? '#ffb88c' : '#ffffff')
+          });
+        }
+      }
+
+      function resize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+      initStars();
+
+      // ============================================================
+      // 6. 스테이지 빌드 및 리셋
+      // ============================================================
+      function normalizeAngle(a) {
+        while (a <= -Math.PI) a += Math.PI * 2;
+        while (a > Math.PI) a -= Math.PI * 2;
+        return a;
+      }
+
+      function computeAngleDiff(from, to, dir) {
+        let diff = normalizeAngle(to - from);
+        if (dir === 1) {
+          if (diff <= 0.001) diff += Math.PI * 2;
+        } else {
+          if (diff >= -0.001) diff -= Math.PI * 2;
+          diff = -diff;
+        }
+        return diff;
+      }
+
+      function getEffectiveBpm() {
+        return STAGES[currentStageIdx].bpm * cheats.speedMult;
+      }
+
+      function buildStage(stageIdx) {
+        currentStageIdx = stageIdx;
+        const stage = STAGES[stageIdx];
+        tiles = [];
+
+        let x = 0;
+        let y = 0;
+        tiles.push({ x, y, deg: 0, swirl: false, visited: true, hitColor: null });
+
+        stage.tiles.forEach((step) => {
+          const rad = (step.deg * Math.PI) / 180;
+          x += Math.cos(rad) * TILE_DIST;
+          y += Math.sin(rad) * TILE_DIST;
+          tiles.push({
+            x,
+            y,
+            deg: step.deg,
+            swirl: !!step.swirl,
+            visited: false,
+            hitColor: null
+          });
+        });
+
+        currentTileIdx = 0;
+        pivotIsFire = true;
+        orbitDir = 1;
+        angularSpeed = (getEffectiveBpm() / 60) * Math.PI;
+
+        const firstNext = tiles[1];
+        targetAngle = Math.atan2(firstNext.y - tiles[0].y, firstNext.x - tiles[0].x);
+        orbitAngle = targetAngle - orbitDir * Math.PI;
+        traveledAngle = 0;
+        expectedAngle = Math.PI;
+
+        camX = tiles[0].x;
+        camY = tiles[0].y;
+        beatPulse = 0;
+        screenShake = 0;
+        glitchFlash = 0;
+        beatAccum = 0;
+        audio.beatCount = 0;
+
+        stats = { perfect: 0, good: 0, early: 0, late: 0 };
+        combo = 0;
+        maxCombo = 0;
+        particles = [];
+        popups = [];
+        fireTrail = [];
+        iceTrail = [];
+
+        hudStageName.textContent = stage.name;
+        hudBpm.textContent = Math.round(getEffectiveBpm());
+        updateHUD();
+      }
+
+      function startStage(stageIdx) {
+        audio.ensureContext();
+        buildStage(stageIdx);
+        gameState = 'ready';
+
+        startScreen.classList.add('hidden');
+        resultModal.classList.add('hidden');
+        hud.classList.remove('hidden');
+        readyBanner.classList.remove('hidden');
+      }
+
+      function updateHUD() {
+        const totalSteps = Math.max(1, tiles.length - 1);
+        const progress = Math.min(100, Math.round((currentTileIdx / totalSteps) * 100));
+        hudProgressText.textContent = `${progress}%`;
+        hudProgressBar.style.width = `${progress}%`;
+        hudBpm.textContent = Math.round(getEffectiveBpm());
+        hudCombo.textContent = combo;
+
+        const totalJudged = stats.perfect + stats.good + stats.early + stats.late;
+        if (totalJudged === 0) {
+          hudAcc.textContent = '100%';
+        } else {
+          const score = stats.perfect * 1 + stats.good * 0.75 + (stats.early + stats.late) * 0.45;
+          hudAcc.textContent = `${Math.round((score / totalJudged) * 100)}%`;
+        }
+      }
+
+      // ============================================================
+      // 7. 파티클 & 팝업 생성
+      // ============================================================
+      function spawnParticles(x, y, color, count = 18) {
+        for (let i = 0; i < count; i++) {
+          const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+          const speed = Math.random() * 190 + 70;
+          particles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            r: Math.random() * 4 + 2,
+            life: 1,
+            decay: Math.random() * 1.4 + 1.1,
+            color
+          });
+        }
+      }
+
+      function spawnGlitchBurst(x, y) {
+        const rainbow = ['#ff0080', '#ff5500', '#ffe600', '#00ff9d', '#00e5ff', '#b026ff'];
+        for (let i = 0; i < 36; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = Math.random() * 340 + 100;
+          const color = rainbow[i % rainbow.length];
+          particles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            r: Math.random() * 6 + 3,
+            life: 1,
+            decay: Math.random() * 1.2 + 0.85,
+            color
+          });
+        }
+        glitchHue = (glitchHue + 55) % 360;
+        glitchFlash = 0.7;
+        screenShake = Math.max(screenShake, 6);
+      }
+
+      function spawnPopup(x, y, text, color) {
+        popups.push({
+          x,
+          y: y - 34,
+          text,
+          color,
+          life: 1
+        });
+      }
+
+      // ============================================================
+      // 8. 타일 착지 공통 처리 & 입력 판정
+      // ============================================================
+      function advanceToNextTile(judgeText, judgeColor, hitType) {
+        const nextIdx = currentTileIdx + 1;
+        if (nextIdx >= tiles.length) return;
+
+        const landedTile = tiles[nextIdx];
+        combo++;
+        if (combo > maxCombo) maxCombo = combo;
+
+        if (cheats.glitchFx) {
+          spawnGlitchBurst(landedTile.x, landedTile.y);
+        } else {
+          spawnParticles(landedTile.x, landedTile.y, judgeColor, hitType === 'perfect' ? 22 : 12);
+          spawnParticles(landedTile.x, landedTile.y, pivotIsFire ? '#00e5ff' : '#ff6b35', 10);
+        }
+
+        audio.playHit(hitType);
+        spawnPopup(landedTile.x, landedTile.y, judgeText, judgeColor);
+
+        landedTile.visited = true;
+        landedTile.hitColor = judgeColor;
+        currentTileIdx = nextIdx;
+        pivotIsFire = !pivotIsFire;
+
+        if (landedTile.swirl) {
+          orbitDir *= -1;
+          spawnPopup(landedTile.x, landedTile.y - 26, '반전!', '#c084fc');
+        }
+
+        beatPulse = Math.max(beatPulse, 0.75);
+        updateHUD();
+
+        if (currentTileIdx >= tiles.length - 1) {
+          triggerClear();
+          return;
+        }
+
+        const prevTile = tiles[currentTileIdx - 1];
+        const curTile = tiles[currentTileIdx];
+        const upcomingTile = tiles[currentTileIdx + 1];
+
+        orbitAngle = Math.atan2(prevTile.y - curTile.y, prevTile.x - curTile.x);
+        targetAngle = Math.atan2(upcomingTile.y - curTile.y, upcomingTile.x - curTile.x);
+        traveledAngle = 0;
+        expectedAngle = computeAngleDiff(orbitAngle, targetAngle, orbitDir);
+      }
+
+      function handleInput() {
+        audio.ensureContext();
+
+        if (gameState === 'ready') {
+          gameState = 'playing';
+          readyBanner.classList.add('hidden');
+          audio.playBeat(currentStageIdx);
+          beatPulse = 1;
+          return;
+        }
+
+        if (gameState !== 'playing') return;
+
+        const nextIdx = currentTileIdx + 1;
+        if (nextIdx >= tiles.length) return;
+
+        // 무조건 '완벽!' 치트 활성화 시
+        if (cheats.allPerfect) {
+          stats.perfect++;
+          advanceToNextTile('완벽!', '#34d399', 'perfect');
+          return;
+        }
+
+        const remaining = expectedAngle - traveledAngle;
+        const absDiff = Math.abs(remaining);
+
+        // 너무 일찍 눌렀을 때
+        if (absDiff > GOOD_ANGLE && remaining > 0) {
+          if (cheats.godMode) {
+            stats.early++;
+            advanceToNextTile('무적(빠름)', '#fbbf24', 'good');
+            return;
+          }
+          const msg = absDiff < MISS_EARLY_ANGLE ? '빠름!' : '빗나감';
+          triggerGameOver(tiles[nextIdx].x, tiles[nextIdx].y, msg, '#f59e0b');
+          return;
+        }
+
+        // 너무 늦게 눌렀을 때
+        if (absDiff > GOOD_ANGLE && remaining < 0) {
+          if (cheats.godMode) {
+            stats.late++;
+            advanceToNextTile('무적(느림)', '#fb7185', 'good');
+            return;
+          }
+          triggerGameOver(tiles[nextIdx].x, tiles[nextIdx].y, '느림!', '#fb7185');
+          return;
+        }
+
+        // 일반 판정
+        if (absDiff <= PERFECT_ANGLE) {
+          stats.perfect++;
+          advanceToNextTile('완벽!', '#34d399', 'perfect');
+        } else if (remaining > 0.28) {
+          stats.early++;
+          advanceToNextTile('빠름!', '#fbbf24', 'good');
+        } else if (remaining < -0.28) {
+          stats.late++;
+          advanceToNextTile('느림!', '#fb7185', 'good');
+        } else {
+          stats.good++;
+          advanceToNextTile('좋음', '#38bdf8', 'good');
+        }
+      }
+
+      function triggerGameOver(x, y, text = '빗나감', color = '#ff4d6d') {
+        gameState = 'gameover';
+        screenShake = 14;
+        spawnPopup(x, y, text, color);
+        spawnParticles(x, y, color, 26);
+        audio.playFail();
+
+        setTimeout(() => showResultModal(false), 380);
+      }
+
+      function triggerClear() {
+        gameState = 'clear';
+        audio.playClear();
+        const last = tiles[tiles.length - 1];
+        if (cheats.glitchFx) {
+          spawnGlitchBurst(last.x, last.y);
+          spawnGlitchBurst(last.x, last.y);
+        } else {
+          spawnParticles(last.x, last.y, '#34d399', 30);
+          spawnParticles(last.x, last.y, '#38bdf8', 30);
+          spawnParticles(last.x, last.y, '#fb923c', 30);
+        }
+
+        setTimeout(() => showResultModal(true), 480);
+      }
+
+      function showResultModal(isClear) {
+        const totalSteps = Math.max(1, tiles.length - 1);
+        const progress = Math.min(100, Math.round((currentTileIdx / totalSteps) * 100));
+        const totalJudged = stats.perfect + stats.good + stats.early + stats.late;
+        const acc = totalJudged === 0
+          ? (isClear ? 100 : 0)
+          : Math.round(((stats.perfect + stats.good * 0.75 + (stats.early + stats.late) * 0.45) / totalJudged) * 100);
+
+        resultTitle.textContent = isClear ? '스테이지 클리어!' : '게임 오버';
+        resultTitle.className = isClear
+          ? 'text-3xl font-black tracking-tight text-emerald-300'
+          : 'text-3xl font-black tracking-tight text-rose-400';
+        resultSubtitle.textContent = isClear
+          ? `${STAGES[currentStageIdx].name}을(를) 완주했습니다!`
+          : '리듬을 놓쳤습니다. 다시 도전해 보세요!';
+
+        resProgress.textContent = `${progress}%`;
+        resAccuracy.textContent = `${acc}%`;
+        resMaxCombo.textContent = maxCombo;
+        statPerfect.textContent = stats.perfect;
+        statGood.textContent = stats.good;
+        statEarly.textContent = stats.early;
+        statLate.textContent = stats.late;
+
+        if (isClear && currentStageIdx < STAGES.length - 1) {
+          nextStageBtn.classList.remove('hidden');
+        } else {
+          nextStageBtn.classList.add('hidden');
+        }
+
+        resultModal.classList.remove('hidden');
+      }
+
+      // ============================================================
+      // 9. 이벤트 리스너 바인딩 (게임 & 치트 패널)
+      // ============================================================
+      // 치트 패널 열기/닫기 및 이벤트 전파 차단
+      cheatToggleBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      cheatToggleBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+      cheatToggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        cheatPanel.classList.toggle('hidden');
+      });
+
+      cheatPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
+      cheatPanel.addEventListener('mousedown', (e) => e.stopPropagation());
+      cheatPanel.addEventListener('click', (e) => e.stopPropagation());
+
+      // 활성 치트 배지 및 스위치 UI 동기화 함수
+      function renderCheatUI() {
+        const meta = [
+          { key: 'autoPlay', label: 'AUTO', cls: 'bg-cyan-500/25 border-cyan-400/60 text-cyan-200' },
+          { key: 'godMode', label: '무적', cls: 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200' },
+          { key: 'allPerfect', label: '완벽', cls: 'bg-amber-500/25 border-amber-400/60 text-amber-200' },
+          { key: 'glitchFx', label: '폭발', cls: 'bg-pink-500/25 border-pink-400/60 text-pink-200' }
+        ];
+
+        let badgesHtml = '';
+        meta.forEach(({ key, label, cls }) => {
+          const isOn = !!cheats[key];
+          const sw = document.getElementById(`sw-${key}`);
+          const lbl = document.getElementById(`lbl-${key}`);
+          const row = document.querySelector(`[data-cheat="${key}"]`);
+
+          if (sw) sw.classList.toggle('toggle-on', isOn);
+          if (lbl) {
+            lbl.textContent = isOn ? 'ON' : 'OFF';
+            lbl.className = isOn
+              ? 'text-[10px] font-black text-cyan-300 w-7 text-right'
+              : 'text-[10px] font-black text-slate-400 w-7 text-right';
+          }
+          if (row) {
+            row.classList.toggle('border-cyan-400/45', isOn);
+            row.classList.toggle('bg-white/10', isOn);
+          }
+          if (isOn) {
+            badgesHtml += `<span class="px-2 py-0.5 rounded-full border text-[10px] font-black tracking-wide ${cls}">${label}</span>`;
+          }
+        });
+
+        if (activeCheatBadges) {
+          activeCheatBadges.innerHTML = badgesHtml;
+        }
+      }
+
+      // 4가지 치트 토글 버튼 클릭 이벤트 연결 (버그 수정 핵심)
+      document.querySelectorAll('[data-cheat]').forEach((btn) => {
+        btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          audio.ensureContext();
+          const key = btn.getAttribute('data-cheat');
+          if (!(key in cheats)) return;
+
+          cheats[key] = !cheats[key];
+          renderCheatUI();
+
+          // 글리치 폭발 ON 시 즉각적인 시각 피드백
+          if (key === 'glitchFx' && cheats[key]) {
+            const curTile = tiles[currentTileIdx];
+            if (curTile && gameState !== 'menu') {
+              spawnGlitchBurst(curTile.x, curTile.y);
+            } else {
+              glitchHue = (glitchHue + 70) % 360;
+              glitchFlash = 0.8;
+              screenShake = 8;
+            }
+          }
+        });
+      });
+
+      renderCheatUI();
+
+      // 속도(BPM 배속) 조절 UI 동기화 함수
+      function applySpeed(val) {
+        const clamped = Math.max(0.25, Math.min(1000.0, parseFloat(val) || 1.0));
+        cheats.speedMult = clamped;
+        speedSlider.value = clamped;
+        speedValue.textContent = clamped >= 100 ? `${Math.round(clamped)}x` : `${clamped.toFixed(2)}x`;
+        if (clamped >= 100) {
+          speedValue.className = 'font-black text-amber-300 animate-pulse';
+        } else if (clamped >= 9.95) {
+          speedValue.className = 'font-black text-pink-400 animate-pulse';
+        } else {
+          speedValue.className = 'font-black text-cyan-300';
+        }
+        hudBpm.textContent = Math.round(getEffectiveBpm());
+      }
+
+      speedSlider.addEventListener('input', (e) => {
+        e.stopPropagation();
+        applySpeed(e.target.value);
+      });
+
+      document.querySelectorAll('.speed-preset').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          applySpeed(btn.getAttribute('data-speed'));
+        });
+      });
+
+      // 스테이지 즉시 이동 버튼
+      document.querySelectorAll('[data-jump]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const idx = parseInt(btn.getAttribute('data-jump'), 10);
+          startStage(idx);
+        });
+      });
+
+      // 강제 클리어 버튼
+      forceClearBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        audio.ensureContext();
+        if (gameState === 'menu') {
+          startStage(currentStageIdx);
+        }
+        currentTileIdx = tiles.length - 1;
+        updateHUD();
+        triggerClear();
+      });
+
+      // 시작 화면 스테이지 선택 버튼
+      document.querySelectorAll('[data-stage]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const idx = parseInt(btn.getAttribute('data-stage'), 10);
+          startStage(idx);
+        });
+      });
+
+      // 음소거 버튼
+      muteBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        audio.toggleMute();
+      });
+      startMuteBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        audio.toggleMute();
+      });
+
+      function goMenu() {
+        gameState = 'menu';
+        hud.classList.add('hidden');
+        resultModal.classList.add('hidden');
+        startScreen.classList.remove('hidden');
+      }
+
+      menuBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        goMenu();
+      });
+      modalMenuBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        goMenu();
+      });
+      retryBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        startStage(currentStageIdx);
+      });
+      nextStageBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        startStage(Math.min(STAGES.length - 1, currentStageIdx + 1));
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.repeat) return;
+        if (e.code === 'Space' || e.code === 'Enter') {
+          e.preventDefault();
+        }
+        if (gameState === 'ready' || gameState === 'playing') {
+          handleInput();
+        } else if (gameState === 'gameover' && (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyR')) {
+          startStage(currentStageIdx);
+        }
+      });
+
+      canvas.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (gameState === 'ready' || gameState === 'playing') {
+          handleInput();
+        }
+      });
+
+      // ============================================================
+      // 10. 업데이트 루프
+      // ============================================================
+      let lastTime = performance.now();
+
+      function update(dt) {
+        const clampedDt = Math.min(dt, 0.05);
+
+        if (gameState === 'menu') {
+          orbitAngle += clampedDt * 2.2 * cheats.speedMult;
+          return;
+        }
+
+        const effectiveBpm = getEffectiveBpm();
+        angularSpeed = (effectiveBpm / 60) * Math.PI;
+
+        if (gameState === 'playing') {
+          // 비트 사운드 동기화
+          const beatInterval = 60 / effectiveBpm;
+          beatAccum += clampedDt;
+          if (beatAccum >= beatInterval) {
+            beatAccum %= beatInterval;
+            audio.playBeat(currentStageIdx);
+            beatPulse = 1;
+          }
+
+          // 공전 각도 업데이트
+          const deltaAngle = angularSpeed * clampedDt;
+          orbitAngle += orbitDir * deltaAngle;
+          traveledAngle += deltaAngle;
+
+          // 오토플레이: 초고속(10x ~ 1000x 등)에서도 타일을 놓치지 않도록 다중 스텝 처리
+          if (cheats.autoPlay) {
+            let maxSteps = 1000;
+            while (gameState === 'playing' && traveledAngle >= expectedAngle && maxSteps-- > 0) {
+              const overshoot = traveledAngle - expectedAngle;
+              stats.perfect++;
+              advanceToNextTile('완벽!', '#34d399', 'perfect');
+              if (gameState === 'playing') {
+                traveledAngle = overshoot;
+                orbitAngle += orbitDir * overshoot;
+              }
+            }
+          } else if (traveledAngle > expectedAngle + MISS_LATE_ANGLE) {
+            // 목표 타일을 지나쳤을 때
+            if (cheats.godMode) {
+              stats.late++;
+              advanceToNextTile('무적(통과)', '#fb7185', 'good');
+            } else {
+              const nextTile = tiles[currentTileIdx + 1];
+              if (nextTile) {
+                triggerGameOver(nextTile.x, nextTile.y, '빗나감', '#ff4d6d');
+              }
+            }
+          }
+        }
+
+        const curTile = tiles[currentTileIdx];
+        if (curTile) {
+          camX += (curTile.x - camX) * Math.min(1, clampedDt * 7.5);
+          camY += (curTile.y - camY) * Math.min(1, clampedDt * 7.5);
+        }
+
+        if (curTile && (gameState === 'playing' || gameState === 'ready')) {
+          const orbX = curTile.x + Math.cos(orbitAngle) * TILE_DIST;
+          const orbY = curTile.y + Math.sin(orbitAngle) * TILE_DIST;
+          const firePos = pivotIsFire ? { x: curTile.x, y: curTile.y } : { x: orbX, y: orbY };
+          const icePos = pivotIsFire ? { x: orbX, y: orbY } : { x: curTile.x, y: curTile.y };
+
+          fireTrail.push({ x: firePos.x, y: firePos.y, life: 1 });
+          iceTrail.push({ x: icePos.x, y: icePos.y, life: 1 });
+          if (fireTrail.length > 18) fireTrail.shift();
+          if (iceTrail.length > 18) iceTrail.shift();
+        }
+
+        fireTrail.forEach(p => p.life -= clampedDt * 3.8);
+        iceTrail.forEach(p => p.life -= clampedDt * 3.8);
+        fireTrail = fireTrail.filter(p => p.life > 0);
+        iceTrail = iceTrail.filter(p => p.life > 0);
+
+        particles.forEach(p => {
+          p.x += p.vx * clampedDt;
+          p.y += p.vy * clampedDt;
+          p.vx *= 0.94;
+          p.vy *= 0.94;
+          p.life -= p.decay * clampedDt;
+        });
+        particles = particles.filter(p => p.life > 0);
+
+        popups.forEach(p => {
+          p.y -= clampedDt * 48;
+          p.life -= clampedDt * 1.45;
+        });
+        popups = popups.filter(p => p.life > 0);
+
+        beatPulse = Math.max(0, beatPulse - clampedDt * 3.8);
+        screenShake = Math.max(0, screenShake - clampedDt * 32);
+        glitchFlash = Math.max(0, glitchFlash - clampedDt * 3.0);
+      }
+
+      // ============================================================
+      // 11. 렌더링 루프
+      // ============================================================
+      function drawPlanet(x, y, isFire, radius) {
+        ctx.save();
+        ctx.shadowBlur = 26;
+        ctx.shadowColor = isFire ? '#ff5500' : '#00d9ff';
+
+        const grad = ctx.createRadialGradient(x - radius * 0.3, y - radius * 0.3, radius * 0.15, x, y, radius);
+        if (isFire) {
+          grad.addColorStop(0, '#fff3a8');
+          grad.addColorStop(0.45, '#ff6d1f');
+          grad.addColorStop(1, '#c81d25');
+        } else {
+          grad.addColorStop(0, '#f0fdff');
+          grad.addColorStop(0.45, '#22d3ee');
+          grad.addColorStop(1, '#1d4ed8');
+        }
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.beginPath();
+        ctx.arc(x - radius * 0.28, y - radius * 0.28, radius * 0.28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawTrail(trail, color) {
+        if (trail.length < 2) return;
+        for (let i = 0; i < trail.length; i++) {
+          const p = trail[i];
+          const r = PLANET_RADIUS * 0.65 * (i / trail.length);
+          ctx.fillStyle = color;
+          ctx.globalAlpha = p.life * 0.26;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, Math.max(2, r), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      function render() {
+        const nowSec = performance.now() / 1000;
+
+        // 1) 배경 (글리치 FX ON 시 역동적인 색상 변화)
+        const bgGrad = ctx.createRadialGradient(
+          width / 2,
+          height / 2,
+          Math.min(width, height) * 0.05,
+          width / 2,
+          height / 2,
+          Math.max(width, height) * 0.78
+        );
+
+        if (cheats.glitchFx) {
+          const h = (glitchHue + nowSec * 40) % 360;
+          bgGrad.addColorStop(0, `hsl(${h}, 65%, ${18 + glitchFlash * 16}%)`);
+          bgGrad.addColorStop(0.55, `hsl(${(h + 60) % 360}, 55%, 10%)`);
+          bgGrad.addColorStop(1, '#04030c');
+        } else {
+          const pulseGlow = Math.floor(beatPulse * 18);
+          bgGrad.addColorStop(0, `rgb(${24 + pulseGlow}, ${18 + pulseGlow}, ${52 + pulseGlow})`);
+          bgGrad.addColorStop(0.55, '#0e0b24');
+          bgGrad.addColorStop(1, '#05040d');
+        }
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, width, height);
+
+        // 2) 별빛
+        stars.forEach(s => {
+          const twinkle = 0.65 + 0.35 * Math.sin(nowSec * s.speed * 4 + s.phase);
+          ctx.globalAlpha = s.alpha * twinkle;
+          ctx.fillStyle = cheats.glitchFx ? `hsl(${(glitchHue + s.phase * 50) % 360}, 90%, 70%)` : s.color;
+          ctx.beginPath();
+          ctx.arc(s.x * width, s.y * height, s.r * (1 + beatPulse * 0.25), 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+
+        if (gameState === 'menu') {
+          const cx = width / 2;
+          const cy = height / 2;
+          const r = Math.min(width, height) * 0.34;
+          ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.stroke();
+
+          drawPlanet(cx + Math.cos(orbitAngle) * r, cy + Math.sin(orbitAngle) * r, true, 18);
+          drawPlanet(cx + Math.cos(orbitAngle + Math.PI) * r, cy + Math.sin(orbitAngle + Math.PI) * r, false, 18);
+          return;
+        }
+
+        // 3) 게임 월드
+        ctx.save();
+        const shakeX = (Math.random() - 0.5) * screenShake;
+        const shakeY = (Math.random() - 0.5) * screenShake;
+        const zoom = 1 + beatPulse * 0.025 + (cheats.glitchFx ? glitchFlash * 0.04 : 0);
+
+        ctx.translate(width / 2 + shakeX, height / 2 + shakeY);
+        ctx.scale(zoom, zoom);
+        ctx.translate(-camX, -camY);
+
+        // 4) 연결 길
+        for (let i = 0; i < tiles.length - 1; i++) {
+          const a = tiles[i];
+          const b = tiles[i + 1];
+          const isVisited = i < currentTileIdx;
+
+          ctx.strokeStyle = isVisited
+            ? 'rgba(56, 189, 248, 0.55)'
+            : 'rgba(148, 163, 184, 0.25)';
+          ctx.lineWidth = TILE_SIZE * 0.68;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+
+          ctx.strokeStyle = isVisited
+            ? 'rgba(255, 255, 255, 0.65)'
+            : 'rgba(255, 255, 255, 0.16)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
+
+        // 5) 개별 타일
+        tiles.forEach((t, idx) => {
+          const isNext = idx === currentTileIdx + 1;
+          const isCurrent = idx === currentTileIdx;
+          const size = TILE_SIZE * (isNext ? 1 + beatPulse * 0.08 : 1);
+
+          ctx.save();
+          ctx.translate(t.x, t.y);
+          ctx.rotate((t.deg * Math.PI) / 180);
+
+          if (t.visited) {
+            ctx.shadowBlur = 18;
+            ctx.shadowColor = t.hitColor || '#38bdf8';
+            ctx.fillStyle = 'rgba(22, 28, 60, 0.92)';
+            ctx.strokeStyle = t.hitColor || '#38bdf8';
+          } else if (isNext) {
+            ctx.shadowBlur = 20;
+            ctx.shadowColor = '#fb923c';
+            ctx.fillStyle = 'rgba(42, 32, 72, 0.95)';
+            ctx.strokeStyle = '#fb923c';
+          } else {
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = 'rgba(20, 22, 48, 0.85)';
+            ctx.strokeStyle = t.swirl ? '#c084fc' : 'rgba(226, 232, 240, 0.32)';
+          }
+
+          ctx.lineWidth = isCurrent || isNext ? 3 : 2;
+          ctx.beginPath();
+          ctx.roundRect(-size / 2, -size / 2, size, size, 10);
+          ctx.fill();
+          ctx.stroke();
+
+          if (t.swirl) {
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = '#d8b4fe';
+            ctx.font = 'bold 16px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('↻', 0, 1);
+          }
+
+          ctx.restore();
+        });
+
+        // 6) 궤도 가이드 링
+        const curTile = tiles[currentTileIdx];
+        if (curTile) {
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 8]);
+          ctx.beginPath();
+          ctx.arc(curTile.x, curTile.y, TILE_DIST, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // 7) 잔상 트레일
+        drawTrail(fireTrail, '#ff6b35');
+        drawTrail(iceTrail, '#00d9ff');
+
+        // 8) 불/얼음 행성
+        if (curTile) {
+          const orbX = curTile.x + Math.cos(orbitAngle) * TILE_DIST;
+          const orbY = curTile.y + Math.sin(orbitAngle) * TILE_DIST;
+
+          ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(curTile.x, curTile.y);
+          ctx.lineTo(orbX, orbY);
+          ctx.stroke();
+
+          if (pivotIsFire) {
+            drawPlanet(curTile.x, curTile.y, true, PLANET_RADIUS * (1 + beatPulse * 0.08));
+            drawPlanet(orbX, orbY, false, PLANET_RADIUS);
+          } else {
+            drawPlanet(curTile.x, curTile.y, false, PLANET_RADIUS * (1 + beatPulse * 0.08));
+            drawPlanet(orbX, orbY, true, PLANET_RADIUS);
+          }
+        }
+
+        // 9) 파티클
+        particles.forEach(p => {
+          ctx.globalAlpha = Math.max(0, p.life);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+
+        // 10) 팝업 텍스트
+        popups.forEach(p => {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, p.life);
+          ctx.font = '900 20px "Noto Sans KR", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.shadowBlur = 12;
+          ctx.shadowColor = p.color;
+          ctx.fillStyle = p.color;
+          ctx.fillText(p.text, p.x, p.y);
+          ctx.restore();
+        });
+
+        ctx.restore();
+      }
+
+      function loop(now) {
+        const dt = (now - lastTime) / 1000;
+        lastTime = now;
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
