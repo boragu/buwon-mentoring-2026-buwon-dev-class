@@ -1,0 +1,3392 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>에테르 아레나: 택티컬 (AETHER ARENA)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;700;900&family=Rajdhani:wght@600;700&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background: #070b14;
+            font-family: 'Noto Sans KR', 'Rajdhani', sans-serif;
+            color: #f8fafc;
+        }
+        #game-canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+        .tactical-clip {
+            clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+        }
+        .tactical-btn {
+            clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+            transition: transform 0.12s ease, filter 0.12s ease, background-color 0.15s ease;
+        }
+        .tactical-btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.15); }
+        .tactical-btn:active:not(:disabled) { transform: translateY(1px); }
+        @keyframes acePop {
+            0% { transform: scale(0.45); opacity: 0; letter-spacing: 0.4em; }
+            55% { transform: scale(1.12); opacity: 1; letter-spacing: 0.15em; }
+            100% { transform: scale(1); opacity: 1; letter-spacing: 0.12em; }
+        }
+        .ace-animate { animation: acePop 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        @keyframes hitPulse {
+            0% { transform: scale(1.7) rotate(45deg); opacity: 1; }
+            100% { transform: scale(1) rotate(45deg); opacity: 0; }
+        }
+        .hitmarker-active { animation: hitPulse 0.2s ease-out forwards; }
+        @keyframes bannerReveal {
+            0% { opacity: 0; transform: scaleY(0.75); }
+            100% { opacity: 1; transform: scaleY(1); }
+        }
+        .match-banner-anim { animation: bannerReveal 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        .victory-poly-left { clip-path: polygon(0 0, 58% 0, 100% 100%, 0% 100%); }
+        .victory-poly-right { clip-path: polygon(42% 0, 100% 0, 100% 100%, 0% 100%); }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    </style>
+</head>
+<body oncontextmenu="return false;">
+
+    <!-- 3D 메인 화면 -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- 오퍼레이터 저격 스코프 오버레이 -->
+    <div id="sniper-scope" class="fixed inset-0 pointer-events-none hidden z-10 flex items-center justify-center">
+        <div class="w-full h-full border-[14vw] border-slate-950/95 rounded-full shadow-[inset_0_0_90px_#000]"></div>
+        <div class="absolute inset-x-0 h-[1px] bg-rose-500/80"></div>
+        <div class="absolute inset-y-0 w-[1px] bg-rose-500/80"></div>
+        <div class="absolute w-2 h-2 rounded-full bg-rose-500"></div>
+    </div>
+
+    <!-- 화면 효과 오버레이 (스킬/섬광/가속) -->
+    <div id="screen-fx-overlay" class="fixed inset-0 pointer-events-none z-10 transition-opacity duration-200 opacity-0"></div>
+
+    <!-- 연막 내부 완전 시야 차단 오버레이 -->
+    <div id="smoke-overlay" class="fixed inset-0 pointer-events-none z-10 bg-slate-900 transition-opacity duration-150 opacity-0"></div>
+
+    <!-- 조준점 및 히트마커 -->
+    <div id="crosshair" class="fixed inset-0 pointer-events-none flex items-center justify-center z-10">
+        <div class="relative w-10 h-10 flex items-center justify-center">
+            <div class="w-1 h-1 bg-[#00f5d4] rounded-full shadow-[0_0_3px_#000]"></div>
+            <div id="ch-top" class="absolute w-[2px] h-[7px] bg-[#00f5d4] -top-1 transition-all duration-75"></div>
+            <div id="ch-bottom" class="absolute w-[2px] h-[7px] bg-[#00f5d4] -bottom-1 transition-all duration-75"></div>
+            <div id="ch-left" class="absolute h-[2px] w-[7px] bg-[#00f5d4] -left-1 transition-all duration-75"></div>
+            <div id="ch-right" class="absolute h-[2px] w-[7px] bg-[#00f5d4] -right-1 transition-all duration-75"></div>
+            <div id="hitmarker" class="absolute inset-0 flex items-center justify-center opacity-0">
+                <div class="w-4 h-[2px] bg-white absolute rotate-45"></div>
+                <div class="w-4 h-[2px] bg-white absolute -rotate-45"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 좌측 상단: 전술 레이더 미니맵 & 시야각 -->
+    <div id="hud-minimap-wrap" class="fixed top-4 left-4 z-20 pointer-events-none hidden">
+        <div class="bg-slate-950/85 border-2 border-slate-700/90 p-1.5 tactical-clip shadow-2xl">
+            <div class="flex justify-between items-center px-1.5 pb-1 text-[11px] font-bold">
+                <span id="minimap-map-name" class="text-[#00f5d4]">네온 시티 중앙지구</span>
+                <span class="text-slate-400">전술 레이더</span>
+            </div>
+            <canvas id="minimap-canvas" width="196" height="196" class="rounded bg-slate-900 block"></canvas>
+            <div class="flex justify-between items-center px-1 pt-1 text-[10px] text-slate-300">
+                <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-[#00f5d4] inline-block"></i>나</span>
+                <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-sky-400 inline-block"></i>아군 시야</span>
+                <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-rose-500 inline-block"></i>적 포착</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 상단 중앙: 라운드 점수판 (15승 선취) & 10초 준비 타이머 -->
+    <div id="hud-topbar" class="fixed top-4 left-1/2 -translate-x-1/2 z-20 pointer-events-none hidden flex flex-col items-center">
+        <div class="flex items-center gap-4 bg-slate-950/90 border border-slate-700/80 px-6 py-2 tactical-clip shadow-2xl">
+            <div class="text-center">
+                <div class="text-[11px] text-sky-400 font-bold">아군 팀</div>
+                <div id="score-ally" class="text-3xl font-black text-sky-400 leading-none">0</div>
+            </div>
+            <div class="px-4 py-1 bg-slate-900 border border-slate-700 rounded text-center min-w-[125px]">
+                <div id="phase-label" class="text-[11px] text-amber-400 font-bold">준비 시간</div>
+                <div id="phase-timer" class="text-2xl font-black text-white leading-tight">10초</div>
+            </div>
+            <div class="text-center">
+                <div class="text-[11px] text-rose-400 font-bold">상대 팀</div>
+                <div id="score-enemy" class="text-3xl font-black text-rose-400 leading-none">0</div>
+            </div>
+        </div>
+        <div class="mt-1.5 text-[11px] text-slate-300 bg-slate-950/80 px-3.5 py-0.5 rounded border border-slate-800">
+            <span id="hud-win-rule" class="text-amber-400 font-bold">15승 선취</span> 승리 &bull; 모드 <span id="hud-mode-label" class="text-[#00f5d4] font-bold">5대5</span>
+        </div>
+        <button type="button" id="btn-training-agent-swap" onclick="toggleTrainingAgentModal(true)" class="hidden pointer-events-auto mt-2 px-4 py-1 bg-sky-600 hover:bg-sky-500 text-white font-black text-xs tactical-btn shadow-lg cursor-pointer">
+            [P] 요원 변경 (무료)
+        </button>
+        <div id="buy-phase-banner" class="mt-2 px-5 py-1.5 bg-amber-500/95 text-slate-950 font-black text-sm tactical-clip shadow-lg animate-pulse">
+            준비 시간 10초! [B] 키를 눌러 무기고 상점 열기
+        </div>
+    </div>
+
+    <!-- 우측 상단: 자아 AI 팀원/적군 무전 브리핑 & 태그 로그 -->
+    <div id="hud-right-feed" class="fixed top-4 right-4 z-20 pointer-events-none hidden flex flex-col items-end gap-2 max-w-xs">
+        <div class="bg-slate-950/85 border border-slate-800 px-3 py-1.5 rounded text-xs text-slate-300 flex items-center gap-2">
+            <span>시점: <strong id="look-badge" class="text-[#00f5d4]">360° 회전 활성</strong></span>
+            <span>|</span>
+            <span>무기: <strong class="text-amber-400">[1/2/3]</strong></span>
+        </div>
+        <div id="ai-radio-feed" class="w-full space-y-1 text-right"></div>
+        <div id="tag-feed" class="w-full space-y-1 text-right mt-1"></div>
+    </div>
+
+    <!-- 관전 모드 안내 배너 (플레이어 아웃 시 자동 활성화) -->
+    <div id="spectator-banner" class="fixed bottom-32 left-1/2 -translate-x-1/2 z-30 hidden">
+        <div class="bg-slate-950/92 border-2 border-sky-400 px-7 py-3 tactical-clip text-center shadow-2xl">
+            <div class="text-[11px] font-bold text-amber-400">아군 시점 관전 모드</div>
+            <div id="spectator-target-name" class="text-2xl font-black text-white mt-0.5">노바 [리콘-X]</div>
+            <div class="flex justify-center gap-4 text-xs font-bold mt-1">
+                <span class="text-sky-400">보호막: <span id="spectator-shield">0</span></span>
+                <span class="text-[#00f5d4]">에너지: <span id="spectator-hp">100</span></span>
+            </div>
+            <div class="mt-2 flex items-center justify-center gap-2">
+                <button type="button" onclick="cycleSpectatorTarget(-1)" class="bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold px-3 py-1 rounded border border-slate-600 cursor-pointer">◀ 이전 아군</button>
+                <span class="text-[11px] text-slate-400">[Tab / 방향키] 전환</span>
+                <button type="button" onclick="cycleSpectatorTarget(1)" class="bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold px-3 py-1 rounded border border-slate-600 cursor-pointer">다음 아군 ▶</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 중앙 알림: 노란색 ACE 배너 & 라운드 승패 결과 -->
+    <div id="center-announcement" class="fixed inset-0 pointer-events-none z-30 flex flex-col items-center justify-center hidden">
+        <div id="ace-banner" class="hidden px-12 py-4 bg-amber-400 text-slate-950 font-black text-5xl sm:text-7xl tactical-clip shadow-[0_0_55px_rgba(250,204,21,0.95)] border-4 border-yellow-100 ace-animate">
+            ACE (에이스!)
+        </div>
+        <div id="round-result-banner" class="mt-3 px-8 py-3.5 bg-slate-950/92 border-2 border-[#00f5d4] text-center tactical-clip shadow-2xl">
+            <div id="round-result-title" class="text-3xl font-black text-white">라운드 승리</div>
+            <div id="round-result-sub" class="text-sm text-slate-300 mt-1">상대 팀 전원 태그 아웃 완료</div>
+        </div>
+    </div>
+
+    <!-- 하단 HUD: 보호막/에너지, 4개 스킬(C, Q, E, X), 3슬롯 무기 & 코인 -->
+    <div id="hud-bottom" class="fixed bottom-4 inset-x-4 z-20 pointer-events-none hidden flex flex-wrap justify-between items-end gap-3">
+        <!-- 좌측: 보호막 & 에너지 -->
+        <div class="bg-slate-950/88 border-b-2 border-[#00f5d4] px-5 py-3 tactical-clip flex items-center gap-4 shadow-xl">
+            <div>
+                <div class="text-[11px] text-sky-400 font-bold">보호막</div>
+                <div id="hud-shield" class="text-2xl font-black text-sky-400 leading-none">0</div>
+            </div>
+            <div class="h-8 w-[1px] bg-slate-700"></div>
+            <div>
+                <div class="text-[11px] text-slate-400 font-bold">에너지</div>
+                <div id="hud-hp" class="text-4xl font-black text-white leading-none">100</div>
+            </div>
+        </div>
+
+        <!-- 중앙: 요원 4개 스킬 (C, Q, E, X) -->
+        <div class="bg-slate-950/88 border border-slate-700/90 px-4 py-2 tactical-clip flex flex-col items-center shadow-xl pointer-events-auto">
+            <div id="hud-agent-title" class="text-[11px] font-bold text-[#00f5d4] mb-1">제피르 // 보유 스킬 (키 또는 클릭 발동)</div>
+            <div class="grid grid-cols-4 gap-2">
+                <button type="button" onclick="activateSkill('C')" id="skill-slot-C" class="bg-slate-900 hover:bg-slate-800 border border-slate-700 px-2.5 py-1 rounded text-center min-w-[76px] cursor-pointer">
+                    <div class="text-[10px] font-black text-amber-400">[C]</div>
+                    <div id="skill-name-C" class="text-[11px] font-bold text-white truncate">연막탄</div>
+                    <div id="skill-cd-C" class="text-[10px] font-extrabold text-[#00f5d4]">사용 가능</div>
+                </button>
+                <button type="button" onclick="activateSkill('Q')" id="skill-slot-Q" class="bg-slate-900 hover:bg-slate-800 border border-slate-700 px-2.5 py-1 rounded text-center min-w-[76px] cursor-pointer">
+                    <div class="text-[10px] font-black text-amber-400">[Q]</div>
+                    <div id="skill-name-Q" class="text-[11px] font-bold text-white truncate">상승 기류</div>
+                    <div id="skill-cd-Q" class="text-[10px] font-extrabold text-[#00f5d4]">사용 가능</div>
+                </button>
+                <button type="button" onclick="activateSkill('E')" id="skill-slot-E" class="bg-slate-900 hover:bg-slate-800 border border-slate-700 px-2.5 py-1 rounded text-center min-w-[76px] cursor-pointer">
+                    <div class="text-[10px] font-black text-amber-400">[E]</div>
+                    <div id="skill-name-E" class="text-[11px] font-bold text-white truncate">질풍 대시</div>
+                    <div id="skill-cd-E" class="text-[10px] font-extrabold text-[#00f5d4]">사용 가능</div>
+                </button>
+                <button type="button" onclick="activateSkill('X')" id="skill-slot-X" class="bg-slate-900 hover:bg-slate-800 border border-amber-500/60 px-2.5 py-1 rounded text-center min-w-[76px] cursor-pointer">
+                    <div class="text-[10px] font-black text-rose-400">[X] 궁극기</div>
+                    <div id="skill-name-X" class="text-[11px] font-bold text-white truncate">칼날 폭풍</div>
+                    <div id="skill-cd-X" class="text-[10px] font-extrabold text-amber-400">0/4 충전</div>
+                </button>
+            </div>
+        </div>
+
+        <!-- 우측: 무기 3슬롯 & 탄약 & 보유 코인 -->
+        <div class="bg-slate-950/88 border-b-2 border-rose-500 px-5 py-3 tactical-clip text-right shadow-xl">
+            <div class="flex items-center justify-end gap-2 text-xs font-extrabold text-amber-400 mb-1">
+                <span>보유 코인: <span id="hud-credits" class="text-base">200</span></span>
+                <span class="text-slate-500">|</span>
+                <span class="text-slate-300">[B] 상점</span>
+            </div>
+            <div class="flex justify-end gap-1 text-[10px] mb-1">
+                <span id="wslot-1" class="px-2 py-0.5 rounded bg-slate-800 text-slate-400">[1] 주무기</span>
+                <span id="wslot-2" class="px-2 py-0.5 rounded bg-[#00f5d4] text-slate-950 font-black">[2] 권총</span>
+                <span id="wslot-3" class="px-2 py-0.5 rounded bg-slate-800 text-slate-400">[3] 근접칼</span>
+            </div>
+            <div id="hud-weapon-name" class="text-xs font-bold text-rose-400">클래식 권총</div>
+            <div class="flex items-baseline justify-end gap-1">
+                <span id="hud-ammo" class="text-3xl font-black text-white leading-none">12</span>
+                <span id="hud-mag-wrap" class="text-sm font-bold text-slate-400">/ <span id="hud-mag">12</span></span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 전술 무기고 상점 ([B] 키) -->
+    <div id="shop-modal" class="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-40 hidden flex items-center justify-center p-4">
+        <div class="max-w-3xl w-full bg-slate-900 border border-slate-700 p-6 tactical-clip shadow-2xl">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3 mb-4">
+                <div>
+                    <div class="text-xs font-bold text-amber-400">전술 무기고 상점 (준비 시간 10초)</div>
+                    <h2 class="text-2xl font-black text-white">장비 및 보호막 구매</h2>
+                </div>
+                <div class="text-right">
+                    <div class="text-xs text-slate-400">태그당 +100 코인 획득</div>
+                    <div class="text-2xl font-black text-amber-400"><span id="shop-credits">200</span> 코인</div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div>
+                    <div class="text-xs font-bold text-[#00f5d4] mb-2">주무기 [1번 슬롯]</div>
+                    <div id="shop-primaries-list" class="space-y-2"></div>
+                </div>
+                <div>
+                    <div class="text-xs font-bold text-[#00f5d4] mb-2">보조 권총 [2번 슬롯] & 방어구</div>
+                    <div id="shop-sidearms-list" class="space-y-2 mb-4"></div>
+
+                    <div class="text-xs font-bold text-sky-400 mb-2">전술 보호막</div>
+                    <div class="space-y-2">
+                        <button type="button" onclick="buyShield(25, 100)" class="w-full text-left bg-slate-950/90 hover:bg-slate-800 border border-slate-700 p-2.5 rounded flex justify-between items-center tactical-btn cursor-pointer">
+                            <div>
+                                <div class="font-bold text-white text-sm">경량 보호막 (+25)</div>
+                                <div class="text-[11px] text-slate-400">기본 방어력 보강</div>
+                            </div>
+                            <span class="font-extrabold text-amber-400 text-sm">100 코인</span>
+                        </button>
+                        <button type="button" onclick="buyShield(50, 200)" class="w-full text-left bg-slate-950/90 hover:bg-slate-800 border border-slate-700 p-2.5 rounded flex justify-between items-center tactical-btn cursor-pointer">
+                            <div>
+                                <div class="font-bold text-white text-sm">중형 보호막 (+50)</div>
+                                <div class="text-[11px] text-slate-400">최대 방어력 보호막 완충</div>
+                            </div>
+                            <span class="font-extrabold text-amber-400 text-sm">200 코인</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-5 flex justify-end">
+                <button type="button" onclick="toggleShop(false)" class="bg-rose-600 hover:bg-rose-500 text-white font-black px-6 py-2.5 tactical-btn cursor-pointer">
+                    상점 닫기 [B]
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 메인 로비 화면 (한국어 요원 10종, 랭크 카드 & 팀 모드 선택) -->
+    <div id="lobby-screen" class="fixed inset-0 bg-slate-950/95 z-50 flex items-center justify-center p-4 overflow-y-auto">
+        <div class="max-w-5xl w-full bg-slate-900 border border-slate-700/90 p-6 sm:p-8 tactical-clip shadow-2xl relative my-auto">
+            <div class="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-[#00f5d4] via-rose-500 to-amber-400"></div>
+
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
+                <div>
+                    <div class="text-xs font-extrabold tracking-widest text-rose-500">5V5 TACTICAL ARENA SIMULATION</div>
+                    <h1 class="text-3xl sm:text-4xl font-black text-white">에테르 아레나: 택티컬</h1>
+                    <div class="text-xs text-slate-300 mt-1">
+                        전장: <span class="text-[#00f5d4] font-bold">랜덤 대형 맵 3종 (140×140)</span> &bull; 승리 조건: <span class="text-amber-400 font-bold">15승 선취</span>
+                    </div>
+                </div>
+
+                <!-- 로비 현재 랭크 카드 -->
+                <div class="bg-slate-950/90 border border-slate-700 p-3.5 tactical-clip min-w-[270px] shadow-xl">
+                    <div class="flex items-center justify-between gap-3 mb-1.5">
+                        <div>
+                            <div class="text-[10px] font-bold text-slate-400">현재 경쟁전 랭크</div>
+                            <div class="flex items-center gap-2 mt-0.5">
+                                <span id="lobby-rank-dot" class="w-3 h-3 rounded-full inline-block bg-amber-600"></span>
+                                <span id="lobby-rank-tier" class="text-lg font-black text-white leading-none">브론즈</span>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <div class="text-[10px] text-slate-400 font-bold">승리 +100 / 패배 -100</div>
+                            <div id="lobby-rank-lp" class="text-lg font-black text-amber-400 leading-none">0 LP</div>
+                        </div>
+                    </div>
+                    <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="lobby-rank-bar" class="h-full bg-[#00f5d4] transition-all duration-300" style="width: 0%;"></div>
+                    </div>
+                    <div class="flex justify-between items-center text-[10px] text-slate-400 mt-1">
+                        <span id="lobby-rank-progress-text">다음 티어까지 500 LP</span>
+                        <span>500 LP마다 승급</span>
+                    </div>
+                    <div class="mt-2.5 pt-2.5 border-t border-slate-800 flex items-center justify-between gap-2">
+                        <div class="text-xs font-black text-amber-400">
+                            로비 코인: <span id="lobby-gold">50</span>
+                        </div>
+                        <div class="flex gap-1.5">
+                            <button type="button" onclick="openSkinShop()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] px-2.5 py-1 rounded cursor-pointer">
+                                상점 (뽑기)
+                            </button>
+                            <button type="button" onclick="openInventory()" class="bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 font-bold text-[11px] px-2.5 py-1 rounded cursor-pointer">
+                                인벤토리
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mb-5">
+                <div class="text-xs font-extrabold text-[#00f5d4] mb-2">1. 요원 선택 (10종 고유 스킨 & 4개 스킬 C / Q / E / X)</div>
+                <div id="agent-select-grid" class="grid grid-cols-2 sm:grid-cols-5 gap-2.5"></div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-6">
+                <div>
+                    <div class="text-xs font-extrabold text-[#00f5d4] mb-2">2. 팀 인원 선택</div>
+                    <div id="mode-select-grid" class="grid grid-cols-3 gap-2"></div>
+                    <div class="text-xs font-extrabold text-[#00f5d4] mt-3 mb-2">3. 특수 모드 선택</div>
+                    <div id="special-mode-select-grid" class="grid grid-cols-3 sm:grid-cols-5 gap-2"></div>
+                    <div class="text-xs font-extrabold text-[#00f5d4] mt-3 mb-2">4. AI 난이도 선택</div>
+                    <div id="difficulty-select-grid" class="grid grid-cols-3 gap-2"></div>
+                </div>
+                <div class="bg-slate-950/80 border border-slate-800 p-3.5 rounded text-xs text-slate-300 space-y-1 flex flex-col justify-center">
+                    <div>&bull; <strong class="text-white">WASD / Space</strong>: 이동 및 고지대/건물 점프 등반</div>
+                    <div>&bull; <strong class="text-white">마우스 좌/우클릭</strong>: 사격/칼 베기 &bull; 조준(저격 스코프)</div>
+                    <div>&bull; <strong class="text-white">[1 / 2 / 3]</strong>: 주무기 / 보조권총 / 근접 칼 교체</div>
+                    <div>&bull; <strong class="text-white">[C / Q / E / X]</strong>: 요원 고유 스킬 & 궁극기</div>
+                    <div>&bull; <strong class="text-white">[B]</strong>: 무기고 상점 (준비 시간 / 훈련장 무료)</div>
+                </div>
+            </div>
+            <div class="flex gap-3">
+                <button type="button" id="btn-deploy" class="flex-1 bg-rose-600 hover:bg-rose-500 text-white font-black py-4 text-lg tactical-btn shadow-lg shadow-rose-600/30 cursor-pointer">
+                    전장 투입 (랜덤 대형 맵 시작)
+                </button>
+                <button type="button" id="btn-training" class="bg-sky-600 hover:bg-sky-500 text-white font-black px-6 py-4 text-lg tactical-btn shadow-lg shadow-sky-600/30 cursor-pointer whitespace-nowrap">
+                    훈련장 입장
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 매치 최종 승리/패배 화면 (15승 선취 + 랭크 변동 결과 표시) -->
+    <div id="match-over-screen" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex flex-col items-center justify-center p-4">
+        <!-- 15승 승리 배너 -->
+        <div id="victory-banner-box" class="hidden w-full max-w-6xl mx-auto px-4 match-banner-anim">
+            <div class="relative w-full h-40 sm:h-48 bg-gradient-to-r from-[#071817]/95 via-[#0d2c28]/95 to-[#071817]/95 border-y border-[#3b6e65]/70 overflow-hidden flex items-center justify-center shadow-[0_0_80px_rgba(0,0,0,0.95)]">
+                <div class="absolute inset-y-0 left-[18%] w-[28%] bg-[#1a4d45]/45 victory-poly-left pointer-events-none"></div>
+                <div class="absolute inset-y-0 right-[18%] w-[28%] bg-[#1a4d45]/45 victory-poly-right pointer-events-none"></div>
+                <span class="absolute top-3 left-5 text-[10px] tracking-[0.25em] text-[#6ee7b7]/50 font-bold">승리 // MATCH POINT</span>
+                <span class="absolute bottom-2.5 right-6 text-[10px] tracking-[0.25em] text-[#a7f3d0]/65 font-mono">01-02</span>
+                <div class="absolute bottom-0 left-0 w-10 h-3 border-b-2 border-l-2 border-white/85"></div>
+                <div class="absolute bottom-0 right-0 w-10 h-3 border-b-2 border-r-2 border-white/85"></div>
+                <div class="relative z-10 text-center">
+                    <h2 class="text-6xl sm:text-8xl font-normal tracking-[0.12em] text-white drop-shadow-[0_2px_16px_rgba(0,0,0,0.75)]">승리</h2>
+                </div>
+            </div>
+        </div>
+
+        <!-- 15패 패배 배너 -->
+        <div id="defeat-banner-box" class="hidden w-full max-w-6xl mx-auto px-4 match-banner-anim">
+            <div class="relative w-full h-40 sm:h-48 bg-gradient-to-r from-[#2b1517]/95 via-[#5c3638]/95 to-[#2b1517]/95 border-y-2 border-[#b89b9c]/75 overflow-hidden flex items-center justify-center shadow-[0_0_80px_rgba(0,0,0,0.95)]">
+                <div class="absolute inset-y-0 left-[22%] w-[24%] bg-[#7a494c]/35 victory-poly-left pointer-events-none"></div>
+                <div class="absolute inset-y-0 right-[22%] w-[24%] bg-[#7a494c]/35 victory-poly-right pointer-events-none"></div>
+                <div class="absolute top-0 left-0 w-10 h-2 border-t-2 border-l-2 border-white/80"></div>
+                <div class="absolute top-0 right-0 w-10 h-2 border-t-2 border-r-2 border-white/80"></div>
+                <div class="absolute bottom-0 left-0 w-10 h-2 border-b-2 border-l-2 border-white/80"></div>
+                <div class="absolute bottom-0 right-0 w-10 h-2 border-b-2 border-r-2 border-white/80"></div>
+                <div class="relative z-10 text-center">
+                    <h2 class="text-6xl sm:text-8xl font-normal tracking-[0.12em] text-white drop-shadow-[0_2px_16px_rgba(0,0,0,0.75)]">패배</h2>
+                    <div class="text-xs tracking-[0.35em] text-rose-200/75 mt-1 font-bold">매치 종료</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 랭크 변동 결과 카드 -->
+        <div class="mt-5 w-full max-w-md bg-slate-950/92 border border-slate-700 p-5 tactical-clip text-center shadow-2xl">
+            <div id="rank-tier-change-banner" class="hidden mb-3 py-1.5 px-4 rounded font-black text-base tracking-wider"></div>
+            <div class="flex items-center justify-between gap-4 border-b border-slate-800 pb-3 mb-3">
+                <div class="text-left">
+                    <div class="text-[11px] font-bold text-slate-400">현재 랭크 티어</div>
+                    <div class="flex items-center gap-2 mt-0.5">
+                        <span id="match-over-rank-dot" class="w-3.5 h-3.5 rounded-full inline-block bg-amber-600"></span>
+                        <span id="match-over-rank-tier" class="text-2xl font-black text-white">브론즈</span>
+                    </div>
+                </div>
+                <div class="text-right">
+                    <div id="match-over-rank-delta" class="text-lg font-black text-[#00f5d4]">+100 LP</div>
+                    <div id="match-over-rank-total" class="text-sm font-bold text-slate-300">총 100 LP</div>
+                </div>
+            </div>
+            <p id="match-over-score" class="text-lg font-black tracking-widest text-slate-200">최종 전적 15 : 8</p>
+        </div>
+
+        <button type="button" onclick="location.reload()" class="mt-5 bg-slate-900 hover:bg-slate-800 text-white border border-slate-500 font-black px-8 py-3 tactical-btn text-base tracking-wider cursor-pointer shadow-xl">
+            다시 플레이 (로비로 이동)
+        </button>
+    </div>
+
+    <!-- 메인 화면 상점 모달 (50코인 스킨 상자 뽑기) -->
+    <div id="skin-shop-modal" class="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
+        <div class="max-w-lg w-full bg-slate-900 border border-slate-700 p-6 tactical-clip shadow-2xl text-center">
+            <div id="crate-stage" class="bg-slate-950/90 border-2 border-slate-700 rounded-lg p-5 mb-4 min-h-[210px] flex flex-col items-center justify-center overflow-hidden">
+                <div id="crate-icon" class="text-5xl mb-2 transition-transform duration-200">🎁</div>
+                <!-- 가로 룰렛 영역 -->
+                <div id="crate-roulette-wrap" class="hidden relative w-full h-[108px] overflow-hidden bg-slate-900/90 border border-slate-700 rounded mb-2">
+                    <div class="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[3px] bg-amber-400 z-10 shadow-[0_0_12px_#fbbf24]"></div>
+                    <div id="crate-roulette-strip" class="flex items-center gap-2 h-full px-2"></div>
+                </div>
+                <div id="crate-result-img" class="hidden mb-1"></div>
+                <div id="crate-status" class="text-sm font-bold text-slate-300">상자를 열어 등급별 스킨을 획득하세요!</div>
+                <div id="crate-result-tier" class="hidden mt-2 px-3 py-0.5 rounded text-xs font-black"></div>
+                <div id="crate-result-name" class="hidden mt-1 text-xl font-black text-white"></div>
+            </div>
+
+            <div class="grid grid-cols-4 gap-1.5 text-[10px] mb-4">
+                <div class="bg-slate-950 border border-slate-700 rounded py-1 text-slate-300 font-bold">일반 55%</div>
+                <div class="bg-slate-950 border border-sky-500/60 rounded py-1 text-sky-400 font-bold">희귀 28%</div>
+                <div class="bg-slate-950 border border-purple-500/60 rounded py-1 text-purple-400 font-bold">영웅 13%</div>
+                <div class="bg-slate-950 border border-amber-400/70 rounded py-1 text-amber-400 font-bold">전설 4%</div>
+            </div>
+
+            <div class="flex flex-col gap-2">
+                <button type="button" id="btn-free-crate" onclick="openFreeCrate()" class="w-full bg-[#00f5d4] hover:bg-teal-300 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 font-black py-2.5 tactical-btn cursor-pointer">
+                    무료 상자 받기 (24시간 1회)
+                </button>
+                <div class="flex gap-2">
+                    <button type="button" id="btn-buy-crate" onclick="buyAndOpenCrate()" class="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-3 tactical-btn cursor-pointer">
+                        상자 구매 및 뽑기 (50 코인)
+                    </button>
+                    <button type="button" onclick="closeSkinShop()" class="bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 font-bold px-5 py-3 tactical-btn cursor-pointer">
+                        닫기
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 인벤토리 모달 (보유 스킨 선택 및 장착) -->
+    <div id="inventory-modal" class="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
+        <div class="max-w-2xl w-full bg-slate-900 border border-slate-700 p-6 tactical-clip shadow-2xl">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3 mb-4">
+                <div>
+                    <div class="text-xs font-bold text-[#00f5d4]">보유 스킨 관리</div>
+                    <h2 class="text-2xl font-black text-white">내 인벤토리</h2>
+                </div>
+                <button type="button" onclick="closeInventory()" class="bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 font-bold px-4 py-2 tactical-btn cursor-pointer">
+                    닫기
+                </button>
+            </div>
+            <div id="inventory-list" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-[360px] overflow-y-auto pr-1"></div>
+        </div>
+    </div>
+
+    <!-- 훈련장 전용 실시간 요원 변경 모달 ([P] 키) -->
+    <div id="training-agent-modal" class="fixed inset-0 bg-slate-950/88 backdrop-blur-md z-[60] hidden flex items-center justify-center p-4">
+        <div class="max-w-4xl w-full bg-slate-900 border border-sky-500/70 p-6 tactical-clip shadow-2xl">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3 mb-4">
+                <div>
+                    <div class="text-xs font-bold text-sky-400">훈련장 전용 기능</div>
+                    <h2 class="text-2xl font-black text-white">요원 즉시 변경 [P]</h2>
+                </div>
+                <button type="button" onclick="toggleTrainingAgentModal(false)" class="bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 font-bold px-4 py-2 tactical-btn cursor-pointer">
+                    닫기
+                </button>
+            </div>
+            <div id="training-agent-grid" class="grid grid-cols-2 sm:grid-cols-5 gap-2.5"></div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. 사운드 엔진 (Web Audio API 합성음)
+        // ==========================================
+        const sfx = {
+            ctx: null,
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) this.ctx = new AudioCtx();
+                }
+                if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+            },
+            playTone(freq, dur, type = 'triangle', vol = 0.08, slideTo = null) {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, now);
+                if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + dur);
+                gain.gain.setValueAtTime(vol, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                osc.start(now); osc.stop(now + dur);
+            },
+            playBlaster(pitch = 1, id = '') {
+                if (id === 'OPERATOR') this.playTone(190, 0.24, 'sawtooth', 0.14, 48);
+                else if (id === 'SHOTGUN') this.playTone(140, 0.16, 'square', 0.12, 42);
+                else this.playTone(320 * pitch, 0.08, 'sawtooth', 0.07, 90);
+            },
+            playBladeSlash() { this.playTone(580, 0.12, 'triangle', 0.09, 140); },
+            playHit(isHead) { this.playTone(isHead ? 1150 : 620, isHead ? 0.09 : 0.06, 'sine', 0.1); },
+            playReload() { this.playTone(380, 0.08, 'square', 0.05, 560); },
+            playSkill() { this.playTone(520, 0.18, 'sine', 0.09, 880); },
+            playAceFanfare() {
+                [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this.playTone(f, 0.25, 'triangle', 0.11), i * 110));
+            }
+        };
+
+        // ==========================================
+        // 2. 무기, 요원 10종, 대형 맵 3종 데이터
+        // ==========================================
+        const SIDEARM_WEAPONS = [
+            { id: 'CLASSIC', slot: 2, name: '클래식 권총', desc: '기본 지급 • 균형 잡힌 보조무기', cost: 0, dmg: 24, headDmg: 52, mag: 12, fireRate: 0.22, zoomFov: 60, pitch: 1.1 },
+            { id: 'SHERIFF', slot: 2, name: '셰리프 리볼버', desc: '고화력 단발 • 헤드샷 한 방', cost: 150, dmg: 48, headDmg: 120, mag: 6, fireRate: 0.42, zoomFov: 56, pitch: 0.8 }
+        ];
+
+        const PRIMARY_WEAPONS = [
+            { id: 'SPECTRE', slot: 1, name: '스펙터 기관단총', desc: '빠른 연사력 • 근중거리 기동전', cost: 150, dmg: 22, headDmg: 48, mag: 30, fireRate: 0.09, zoomFov: 58, pitch: 1.25 },
+            { id: 'SHOTGUN', slot: 1, name: '저지 산탄총', desc: '근거리 최강 파괴력', cost: 200, dmg: 62, headDmg: 95, mag: 7, fireRate: 0.48, zoomFov: 65, pitch: 0.6 },
+            { id: 'VANDAL', slot: 1, name: '반달 소총', desc: '안정적인 중장거리 정밀 사격', cost: 300, dmg: 38, headDmg: 105, mag: 25, fireRate: 0.12, zoomFov: 50, pitch: 0.95 },
+            { id: 'PHANTOM', slot: 1, name: '팬텀 소총', desc: '초고속 연사 • 저반동 소음기', cost: 300, dmg: 34, headDmg: 92, mag: 30, fireRate: 0.10, zoomFov: 52, pitch: 1.1 },
+            { id: 'OPERATOR', slot: 1, name: '오퍼레이터 저격총', desc: '고배율 스코프 • 일격필살', cost: 450, dmg: 120, headDmg: 220, mag: 5, fireRate: 0.85, zoomFov: 22, pitch: 0.5 }
+        ];
+
+        const MELEE_BLADE = { id: 'BLADE', slot: 3, name: '에테르 블레이드', desc: '근접 칼 • 이동속도 증가', dmg: 68, headDmg: 110, mag: 999, fireRate: 0.42, zoomFov: 72 };
+
+        const AGENTS = {
+            '제피르': { id: '제피르', role: '타격형', color: '#38bdf8', hex: 0x38bdf8, skin: { armor: 0x0f172a, visor: 0x38bdf8, trim: 0xe2e8f0, style: 'wings' }, skills: { C: { name: '연막탄', cd: 8 }, Q: { name: '상승 기류', cd: 7 }, E: { name: '질풍 대시', cd: 6 }, X: { name: '칼날 폭풍' } } },
+            '리콘-X': { id: '리콘-X', role: '척후형', color: '#a855f7', hex: 0xa855f7, skin: { armor: 0x1e1b4b, visor: 0xa855f7, trim: 0xc4b5fd, style: 'cape' }, skills: { C: { name: '정찰 펄스', cd: 9 }, Q: { name: '충격 화살', cd: 8 }, E: { name: '음파 탐지', cd: 10 }, X: { name: '사냥꾼의 분노' } } },
+            '이지스': { id: '이지스', role: '감시형', color: '#10b981', hex: 0x10b981, skin: { armor: 0x064e3b, visor: 0x10b981, trim: 0xa7f3d0, style: 'pauldrons' }, skills: { C: { name: '에너지 방벽', cd: 10 }, Q: { name: '둔화 지대', cd: 8 }, E: { name: '보호막 충전', cd: 11 }, X: { name: '완전 보호' } } },
+            '볼텍스': { id: '볼텍스', role: '전략형', color: '#f59e0b', hex: 0xf59e0b, skin: { armor: 0x451a03, visor: 0xf59e0b, trim: 0xfde68a, style: 'halo' }, skills: { C: { name: '차원 연막', cd: 8 }, Q: { name: '중력 장판', cd: 9 }, E: { name: '시공간 가속', cd: 9 }, X: { name: '차원 폭풍' } } },
+            '블레이즈': { id: '블레이즈', role: '타격형', color: '#f97316', hex: 0xf97316, skin: { armor: 0x431407, visor: 0xf97316, trim: 0xfed7aa, style: 'crest' }, skills: { C: { name: '화염 장벽', cd: 9 }, Q: { name: '열기 둔화', cd: 8 }, E: { name: '화염 폭발', cd: 9 }, X: { name: '불사조 재점화' } } },
+            '프로스트': { id: '프로스트', role: '감시형', color: '#67e8f9', hex: 0x67e8f9, skin: { armor: 0x083344, visor: 0x67e8f9, trim: 0xe0f2fe, style: 'crystals' }, skills: { C: { name: '빙결 도약', cd: 8 }, Q: { name: '서리 장판', cd: 8 }, E: { name: '얼음 갑옷', cd: 10 }, X: { name: '절대영도 영역' } } },
+            '스펙터': { id: '스펙터', role: '전략형', color: '#c084fc', hex: 0xc084fc, skin: { armor: 0x2e1065, visor: 0xc084fc, trim: 0xf3e8ff, style: 'hood' }, skills: { C: { name: '홀로그램 분신', cd: 9 }, Q: { name: '그림자 장판', cd: 8 }, E: { name: '어둠 도약', cd: 7 }, X: { name: '어둠의 강림' } } },
+            '타이탄': { id: '타이탄', role: '타격형', color: '#ef4444', hex: 0xef4444, skin: { armor: 0x450a0a, visor: 0xef4444, trim: 0xfecaca, style: 'heavy' }, skills: { C: { name: '강화 장갑', cd: 10 }, Q: { name: '지진 충격', cd: 8 }, E: { name: '돌진 격돌', cd: 7 }, X: { name: '궤도 포격' } } },
+            '볼트': { id: '볼트', role: '타격형', color: '#eab308', hex: 0xeab308, skin: { armor: 0x422006, visor: 0xeab308, trim: 0xfef08a, style: 'fins' }, skills: { C: { name: '전격 연막', cd: 8 }, Q: { name: '방전 구역', cd: 8 }, E: { name: '초가속', cd: 7 }, X: { name: '초전도 방전' } } },
+            '오라클': { id: '오라클', role: '감시형', color: '#2dd4bf', hex: 0x2dd4bf, skin: { armor: 0x134e4a, visor: 0x2dd4bf, trim: 0xccfbf1, style: 'rings' }, skills: { C: { name: '안개 결계', cd: 8 }, Q: { name: '치유 파동', cd: 10 }, E: { name: '미래 시야', cd: 10 }, X: { name: '운명의 예지' } } }
+        };
+
+        const MAPS = [
+            {
+                name: '네온 시티 중앙지구', floorColor: '#111827', wallColor: 0x1f2937, platColor: 0x1e3a5f, accentColor: 0x00f5d4,
+                blocks: [
+                    [0, 0, 14, 14, 3.2, 0, true], [-28, 0, 10, 18, 6.5, 0, false], [28, 0, 10, 18, 6.5, 0, false],
+                    [-16, 26, 12, 4, 2.2, 0, true], [16, 26, 12, 4, 2.2, 0, true],
+                    [-16, -26, 12, 4, 2.2, 0, true], [16, -26, 12, 4, 2.2, 0, true],
+                    [-42, 18, 12, 12, 9.0, 0, false], [42, -18, 12, 12, 9.0, 0, false],
+                    [-42, -18, 12, 12, 9.0, 0, false], [42, 18, 12, 12, 9.0, 0, false],
+                    [0, 32, 8, 3, 1.8, 0, true], [0, -32, 8, 3, 1.8, 0, true]
+                ]
+            },
+            {
+                name: '사이버 항구 도크', floorColor: '#0f172a', wallColor: 0x334155, platColor: 0x0e7490, accentColor: 0xf59e0b,
+                blocks: [
+                    [-14, 0, 18, 6, 3.0, 0, true], [14, 0, 18, 6, 3.0, 0, true],
+                    [0, 18, 12, 5, 2.4, 0, true], [0, -18, 12, 5, 2.4, 0, true],
+                    [-36, 10, 14, 8, 7.5, 0, false], [36, -10, 14, 8, 7.5, 0, false],
+                    [-26, -28, 10, 10, 5.5, 0, false], [26, 28, 10, 10, 5.5, 0, false],
+                    [0, 0, 8, 8, 8.5, 0, false]
+                ]
+            },
+            {
+                name: '에테르 연구 기지', floorColor: '#13111c', wallColor: 0x2e1065, platColor: 0x312e81, accentColor: 0xa855f7,
+                blocks: [
+                    [0, 0, 18, 18, 2.6, 0, true], [0, 0, 8, 8, 6.0, 2.6, true],
+                    [-24, 18, 8, 14, 4.5, 0, false], [24, 18, 8, 14, 4.5, 0, false],
+                    [-24, -18, 8, 14, 4.5, 0, false], [24, -18, 8, 14, 4.5, 0, false],
+                    [-44, 0, 10, 22, 8.0, 0, false], [44, 0, 10, 22, 8.0, 0, false]
+                ]
+            }
+        ];
+
+        // ==========================================
+        // 3. 랭크 / 로비 코인 / 스킨 상점 & 인벤토리 시스템
+        // ==========================================
+        const RANK_TIERS = [
+            { name: '브론즈', min: 0, color: '#d97706' },
+            { name: '실버', min: 500, color: '#94a3b8' },
+            { name: '골드', min: 1000, color: '#eab308' },
+            { name: '플래티넘', min: 1500, color: '#22d3ee' },
+            { name: '다이아몬드', min: 2000, color: '#818cf8' },
+            { name: '마스터', min: 2500, color: '#e879f9' },
+            { name: '에테르 신화', min: 3000, color: '#f43f5e' }
+        ];
+
+        const SKIN_TIERS = {
+            '일반': { prob: 55, color: '#94a3b8', bg: 'bg-slate-800 text-slate-200 border border-slate-500' },
+            '희귀': { prob: 28, color: '#38bdf8', bg: 'bg-sky-900/90 text-sky-300 border border-sky-400' },
+            '영웅': { prob: 13, color: '#c084fc', bg: 'bg-purple-900/90 text-purple-300 border border-purple-400' },
+            '전설': { prob: 4, color: '#fbbf24', bg: 'bg-amber-900/90 text-amber-300 border border-amber-400' }
+        };
+
+        const SKIN_CATALOG = [
+            { id: 'default', name: '기본 요원 스킨', tier: '일반', color: null, armor: null },
+            { id: 'slate_edge', name: '강철 엣지', tier: '일반', color: 0x94a3b8, armor: 0x334155 },
+            { id: 'moss_ops', name: '포레스트 옵스', tier: '일반', color: 0x4ade80, armor: 0x14532d },
+            { id: 'sand_viper', name: '데저트 바이퍼', tier: '일반', color: 0xfde047, armor: 0x422006 },
+            { id: 'cobalt_wave', name: '코발트 웨이브', tier: '희귀', color: 0x38bdf8, armor: 0x0c4a6e },
+            { id: 'crimson_fang', name: '크림슨 팽', tier: '희귀', color: 0xf43f5e, armor: 0x4c0519 },
+            { id: 'mint_pulse', name: '민트 펄스', tier: '희귀', color: 0x00f5d4, armor: 0x064e3b },
+            { id: 'violet_storm', name: '바이올렛 스톰', tier: '영웅', color: 0xc084fc, armor: 0x3b0764 },
+            { id: 'cyber_plasma', name: '사이버 플라즈마', tier: '영웅', color: 0xe879f9, armor: 0x1e1b4b },
+            { id: 'solar_gold', name: '솔라 골드', tier: '전설', color: 0xfbbf24, armor: 0x451a03 },
+            { id: 'aether_god', name: '에테르 성운', tier: '전설', color: 0x22d3ee, armor: 0x090f1d }
+        ];
+
+        function loadRankPoints() { return parseInt(localStorage.getItem('aether_rank_lp') || '0', 10) || 0; }
+        function saveRankPoints(v) { localStorage.setItem('aether_rank_lp', String(v)); }
+        function loadLobbyGold() {
+            const raw = localStorage.getItem('aether_lobby_gold');
+            return raw === null ? 50 : Math.max(0, parseInt(raw, 10) || 0);
+        }
+        function saveLobbyGold(v) { localStorage.setItem('aether_lobby_gold', String(v)); }
+        function loadOwnedSkins() {
+            try {
+                const arr = JSON.parse(localStorage.getItem('aether_owned_skins') || '["default"]');
+                return Array.isArray(arr) && arr.length ? arr : ['default'];
+            } catch (e) { return ['default']; }
+        }
+        function saveOwnedSkins(arr) { localStorage.setItem('aether_owned_skins', JSON.stringify(arr)); }
+        function loadEquippedSkin() { return localStorage.getItem('aether_equipped_skin') || 'default'; }
+        function saveEquippedSkin(id) { localStorage.setItem('aether_equipped_skin', id); }
+
+        function getRankTier(pts) {
+            let cur = RANK_TIERS[0];
+            for (const t of RANK_TIERS) if (pts >= t.min) cur = t;
+            return cur;
+        }
+
+        function updateLobbyRankUI() {
+            const tier = getRankTier(state.rankPoints);
+            const nextIdx = RANK_TIERS.findIndex(t => t.name === tier.name) + 1;
+            const nextTier = RANK_TIERS[nextIdx];
+            const dot = document.getElementById('lobby-rank-dot');
+            const nameEl = document.getElementById('lobby-rank-tier');
+            const lpEl = document.getElementById('lobby-rank-lp');
+            const bar = document.getElementById('lobby-rank-bar');
+            const prog = document.getElementById('lobby-rank-progress-text');
+            if (dot) dot.style.backgroundColor = tier.color;
+            if (nameEl) { nameEl.textContent = tier.name; nameEl.style.color = tier.color; }
+            if (lpEl) lpEl.textContent = `${state.rankPoints} LP`;
+            if (nextTier) {
+                const pct = Math.min(100, ((state.rankPoints - tier.min) / 500) * 100);
+                if (bar) bar.style.width = `${pct}%`;
+                if (prog) prog.textContent = `다음 티어까지 ${nextTier.min - state.rankPoints} LP`;
+            } else {
+                if (bar) bar.style.width = '100%';
+                if (prog) prog.textContent = '최고 티어 달성!';
+            }
+            updateLobbyGoldUI();
+        }
+
+        function updateLobbyGoldUI() {
+            const el = document.getElementById('lobby-gold');
+            if (el) el.textContent = state.lobbyGold;
+        }
+
+        function hexToCss(hexNum, fallback = '#00f5d4') {
+            if (hexNum === null || hexNum === undefined) return fallback;
+            return '#' + hexNum.toString(16).padStart(6, '0');
+        }
+
+        function getSkinPreviewSVG(sk, w = 96, h = 42) {
+            const edgeCol = hexToCss(sk.color, '#00f5d4');
+            const armorCol = hexToCss(sk.armor, '#1e293b');
+            return `<svg width="${w}" height="${h}" viewBox="0 0 120 48" xmlns="http://www.w3.org/2000/svg">
+                <rect x="6" y="20" width="24" height="8" rx="3" fill="${armorCol}" stroke="#64748b" stroke-width="1.5"/>
+                <rect x="28" y="12" width="6" height="24" rx="2" fill="#475569"/>
+                <polygon points="34,15 98,15 114,24 98,33 34,33" fill="#e2e8f0" stroke="${armorCol}" stroke-width="1.5"/>
+                <polygon points="36,15 98,15 112,24 98,21 36,21" fill="${edgeCol}"/>
+                <circle cx="15" cy="24" r="2.2" fill="${edgeCol}"/>
+            </svg>`;
+        }
+
+        let freeCrateTimerId = null;
+        let isRollingCrate = false;
+
+        function getFreeCrateRemainingMs() {
+            const last = parseInt(localStorage.getItem('aether_last_free_crate') || '0', 10) || 0;
+            return Math.max(0, last + 24 * 60 * 60 * 1000 - Date.now());
+        }
+
+        function updateFreeCrateBtn() {
+            const btn = document.getElementById('btn-free-crate');
+            if (!btn) return;
+            const rem = getFreeCrateRemainingMs();
+            if (rem <= 0) {
+                btn.disabled = false;
+                btn.textContent = '무료 상자 받기 (24시간 1회)';
+            } else {
+                const h = String(Math.floor(rem / 3600000)).padStart(2, '0');
+                const m = String(Math.floor((rem % 3600000) / 60000)).padStart(2, '0');
+                const s = String(Math.floor((rem % 60000) / 1000)).padStart(2, '0');
+                btn.disabled = true;
+                btn.textContent = `무료 상자 대기 중 (${h}:${m}:${s})`;
+            }
+        }
+
+        function openSkinShop() {
+            document.getElementById('skin-shop-modal').classList.remove('hidden');
+            updateFreeCrateBtn();
+            if (freeCrateTimerId) clearInterval(freeCrateTimerId);
+            freeCrateTimerId = setInterval(updateFreeCrateBtn, 1000);
+        }
+
+        function closeSkinShop() {
+            document.getElementById('skin-shop-modal').classList.add('hidden');
+            if (freeCrateTimerId) { clearInterval(freeCrateTimerId); freeCrateTimerId = null; }
+        }
+
+        function rollSkinFromCrate() {
+            const r = Math.random() * 100;
+            let tier = '일반';
+            if (r < 4) tier = '전설';
+            else if (r < 17) tier = '영웅';
+            else if (r < 45) tier = '희귀';
+            const pool = SKIN_CATALOG.filter(s => s.tier === tier);
+            return pool[Math.floor(Math.random() * pool.length)] || SKIN_CATALOG[0];
+        }
+
+        function runCrateRoulette(isFree) {
+            if (isRollingCrate) return;
+            isRollingCrate = true;
+            const icon = document.getElementById('crate-icon');
+            const wrap = document.getElementById('crate-roulette-wrap');
+            const strip = document.getElementById('crate-roulette-strip');
+            const resImg = document.getElementById('crate-result-img');
+            const status = document.getElementById('crate-status');
+            const resTier = document.getElementById('crate-result-tier');
+            const resName = document.getElementById('crate-result-name');
+
+            icon.classList.add('hidden');
+            resImg.classList.add('hidden');
+            resTier.classList.add('hidden');
+            resName.classList.add('hidden');
+            wrap.classList.remove('hidden');
+            status.textContent = isFree ? '무료 상자 개봉 중...' : '스킨 룰렛 회전 중...';
+
+            const winner = rollSkinFromCrate();
+            const winIdx = 28;
+            const cardW = 104;
+            const gap = 8;
+            strip.innerHTML = '';
+            strip.style.transition = 'none';
+            strip.style.transform = 'translateX(0px)';
+
+            for (let i = 0; i < 36; i++) {
+                const sk = (i === winIdx) ? winner : SKIN_CATALOG[Math.floor(Math.random() * SKIN_CATALOG.length)];
+                const card = document.createElement('div');
+                card.className = 'shrink-0 w-[104px] h-[88px] bg-slate-950 border rounded flex flex-col items-center justify-center p-1';
+                card.style.borderColor = SKIN_TIERS[sk.tier].color;
+                card.innerHTML = `
+                    ${getSkinPreviewSVG(sk, 86, 36)}
+                    <div class="text-[9px] font-black mt-1 truncate max-w-full" style="color:${SKIN_TIERS[sk.tier].color}">${sk.tier}</div>
+                    <div class="text-[10px] font-bold text-white truncate max-w-full">${sk.name}</div>
+                `;
+                strip.appendChild(card);
+            }
+
+            const wrapW = wrap.clientWidth || 440;
+            const targetX = -(winIdx * (cardW + gap) + cardW / 2 - wrapW / 2);
+            requestAnimationFrame(() => {
+                strip.style.transition = 'transform 3.0s cubic-bezier(0.12, 0.85, 0.18, 1)';
+                strip.style.transform = `translateX(${targetX}px)`;
+            });
+
+            setTimeout(() => {
+                if (!state.ownedSkins.includes(winner.id)) {
+                    state.ownedSkins.push(winner.id);
+                    saveOwnedSkins(state.ownedSkins);
+                }
+                resImg.innerHTML = getSkinPreviewSVG(winner, 150, 62);
+                resImg.classList.remove('hidden');
+                resTier.textContent = `[${winner.tier}] 등급 획득!`;
+                resTier.className = `mt-2 px-3 py-0.5 rounded text-xs font-black ${SKIN_TIERS[winner.tier].bg}`;
+                resTier.classList.remove('hidden');
+                resName.textContent = winner.name;
+                resName.classList.remove('hidden');
+                status.textContent = '인벤토리에 스킨이 추가되었습니다!';
+                sfx.playAceFanfare();
+                isRollingCrate = false;
+            }, 3150);
+        }
+
+        function openFreeCrate() {
+            if (isRollingCrate || getFreeCrateRemainingMs() > 0) return;
+            localStorage.setItem('aether_last_free_crate', String(Date.now()));
+            updateFreeCrateBtn();
+            runCrateRoulette(true);
+        }
+
+        function buyAndOpenCrate() {
+            if (isRollingCrate) return;
+            if (state.lobbyGold < 50) {
+                document.getElementById('crate-status').textContent = '로비 코인이 부족합니다! (50 코인 필요)';
+                return;
+            }
+            state.lobbyGold -= 50;
+            saveLobbyGold(state.lobbyGold);
+            updateLobbyGoldUI();
+            runCrateRoulette(false);
+        }
+
+        function openInventory() {
+            renderInventoryList();
+            document.getElementById('inventory-modal').classList.remove('hidden');
+        }
+
+        function closeInventory() {
+            document.getElementById('inventory-modal').classList.add('hidden');
+        }
+
+        function equipSkin(skinId) {
+            state.equippedSkinId = skinId;
+            saveEquippedSkin(skinId);
+            applyPlayerSkinTheme(state.selectedAgent);
+            renderInventoryList();
+            sfx.playSkill();
+        }
+
+        function renderInventoryList() {
+            const list = document.getElementById('inventory-list');
+            if (!list) return;
+            list.innerHTML = '';
+            const owned = SKIN_CATALOG.filter(s => state.ownedSkins.includes(s.id));
+            owned.forEach(sk => {
+                const equipped = state.equippedSkinId === sk.id;
+                const card = document.createElement('button');
+                card.type = 'button';
+                card.className = `text-center p-2.5 rounded border-2 cursor-pointer transition-all ${
+                    equipped ? 'bg-slate-800 border-[#00f5d4]' : 'bg-slate-950 border-slate-700 hover:border-slate-500'
+                }`;
+                card.innerHTML = `
+                    <span class="px-2 py-0.5 rounded text-[10px] font-black ${SKIN_TIERS[sk.tier].bg}">${sk.tier}</span>
+                    <div class="my-1.5 bg-slate-900/90 border border-slate-800 rounded py-2 flex items-center justify-center">
+                        ${getSkinPreviewSVG(sk, 110, 48)}
+                    </div>
+                    <div class="font-black text-white text-sm">${sk.name}</div>
+                    <div class="text-[11px] font-bold mt-0.5 ${equipped ? 'text-[#00f5d4]' : 'text-slate-400'}">${equipped ? '현재 적용됨' : '클릭하여 장착'}</div>
+                `;
+                card.onclick = () => equipSkin(sk.id);
+                list.appendChild(card);
+            });
+        }
+
+        const state = {
+            rankPoints: loadRankPoints(),
+            lobbyGold: loadLobbyGold(),
+            ownedSkins: loadOwnedSkins(),
+            equippedSkinId: loadEquippedSkin(),
+            selectedAgent: '제피르',
+            selectedMode: '5대5',
+            selectedTeamSize: '5대5',
+            selectedSpecialMode: '일반전',
+            selectedDifficulty: '중',
+            allyCount: 5,
+            enemyCount: 5,
+            gameType: 'TACTICAL', // 'TACTICAL' | 'DM' | 'TDM' | 'SNIPER' | 'KNIFE' | 'TRAINING'
+            winTarget: 15,
+            playerKills: 0,
+            currentMap: MAPS[0],
+
+            allyScore: 0,
+            enemyScore: 0,
+            roundPhase: 'LOBBY',
+            phaseTimer: 10,
+            shopOpen: false,
+
+            playerAlive: true,
+            hp: 100,
+            shield: 0,
+            credits: 200,
+            roundPlayerTags: 0,
+
+            activeSlot: 1,
+            primaryWeapon: PRIMARY_WEAPONS[0],
+            sidearmWeapon: SIDEARM_WEAPONS[0],
+            ammoPrimary: PRIMARY_WEAPONS[0].mag,
+            ammoSidearm: 12,
+            isReloading: false,
+            isADS: false,
+
+            skillCooldowns: { C: 0, Q: 0, E: 0 },
+            ultPoints: 0,
+            ultMax: 4,
+            buffTimers: { speed: 0, recon: 0, slowEnemies: 0 },
+
+            yaw: 0,
+            pitch: 0,
+            pos: new THREE.Vector3(0, 1.7, 56),
+            velY: 0,
+            onGround: true,
+            isDragging: false,
+            lastMouseX: 0,
+            lastMouseY: 0,
+            lastFireTime: 0,
+
+            spectateIndex: 0
+        };
+
+        const keys = {};
+        const entities = [];
+        const mapMeshes = [];
+        const colliders = [];
+        const activeSkillEffects = [];
+
+        // ==========================================
+        // 6. 로비 및 상점 UI 초기화 (100% 한국어)
+        // ==========================================
+        function initUI() {
+            updateLobbyRankUI();
+
+            // 1. 요원 선택 그리드 (10종)
+            const agentGrid = document.getElementById('agent-select-grid');
+            if (agentGrid) {
+                agentGrid.innerHTML = '';
+                Object.values(AGENTS).forEach(ag => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.dataset.agent = ag.id;
+                    btn.className = `agent-card text-left p-3 rounded border-2 transition-all cursor-pointer ${
+                        ag.id === state.selectedAgent ? 'bg-slate-800 border-[#00f5d4]' : 'bg-slate-950/85 border-slate-800 hover:border-slate-600'
+                    }`;
+                    btn.innerHTML = `
+                        <div class="flex justify-between items-center">
+                            <span class="text-[10px] font-bold" style="color:${ag.color}">${ag.role}</span>
+                            <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${ag.color}"></span>
+                        </div>
+                        <div class="text-lg font-black text-white leading-tight my-0.5">${ag.id}</div>
+                        <div class="text-[10px] text-slate-300 leading-tight space-y-0.5">
+                            <div><strong class="text-amber-400">[C]</strong> ${ag.skills.C.name}</div>
+                            <div><strong class="text-amber-400">[Q]</strong> ${ag.skills.Q.name}</div>
+                            <div><strong class="text-amber-400">[E]</strong> ${ag.skills.E.name}</div>
+                            <div><strong class="text-rose-400">[X]</strong> ${ag.skills.X.name}</div>
+                        </div>
+                    `;
+                    btn.onclick = () => {
+                        state.selectedAgent = ag.id;
+                        document.querySelectorAll('.agent-card').forEach(c => {
+                            const active = c.dataset.agent === ag.id;
+                            c.className = `agent-card text-left p-3 rounded border-2 transition-all cursor-pointer ${
+                                active ? 'bg-slate-800 border-[#00f5d4]' : 'bg-slate-950/85 border-slate-800 hover:border-slate-600'
+                            }`;
+                        });
+                    };
+                    agentGrid.appendChild(btn);
+                });
+            }
+
+            const teamSizes = ['1대1', '1대3', '1대5', '5대1', '5대3', '5대5'];
+            const modeGrid = document.getElementById('mode-select-grid');
+            modeGrid.className = 'grid grid-cols-3 gap-2';
+
+            function applySelectedModes() {
+                const [ta, te] = state.selectedTeamSize.split('대').map(Number);
+                const sp = state.selectedSpecialMode;
+                const isDM = (sp === '데스매치');
+                if (isDM) {
+                    state.gameType = 'DM';
+                    state.selectedTeamSize = '5대5';
+                    state.allyCount = 5;
+                    state.enemyCount = 5;
+                    state.winTarget = 30;
+                    state.selectedMode = '데스매치 (5대5)';
+                } else if (sp === '팀 데스매치') {
+                    state.gameType = 'TDM';
+                    state.allyCount = ta;
+                    state.enemyCount = te;
+                    state.winTarget = 50;
+                    state.selectedMode = `팀 데스매치 (${state.selectedTeamSize})`;
+                } else if (sp === '저격전') {
+                    state.gameType = 'SNIPER';
+                    state.allyCount = ta;
+                    state.enemyCount = te;
+                    state.winTarget = 10;
+                    state.selectedMode = `저격전 (${state.selectedTeamSize})`;
+                } else if (sp === '칼전') {
+                    state.gameType = 'KNIFE';
+                    state.allyCount = ta;
+                    state.enemyCount = te;
+                    state.winTarget = 10;
+                    state.selectedMode = `칼전 (${state.selectedTeamSize})`;
+                } else if (sp === '훈련장') {
+                    state.gameType = 'TRAINING';
+                    state.allyCount = 1;
+                    state.enemyCount = 8;
+                    state.winTarget = 999;
+                    state.selectedMode = '훈련장';
+                } else {
+                    state.gameType = 'TACTICAL';
+                    state.allyCount = ta;
+                    state.enemyCount = te;
+                    state.winTarget = 15;
+                    state.selectedMode = state.selectedTeamSize;
+                }
+
+                // 팀 인원 버튼 UI 갱신 (데스매치/훈련장일 때는 팀 인원 고정)
+                document.querySelectorAll('.mode-card').forEach(c => {
+                    const active = c.dataset.mode === state.selectedTeamSize;
+                    if ((isDM || sp === '훈련장') && !active) {
+                        c.disabled = true;
+                        c.className = 'mode-card py-2 px-2 rounded border-2 font-black text-xs sm:text-sm bg-slate-950/50 text-slate-600 border-slate-900 opacity-50 cursor-not-allowed';
+                    } else {
+                        c.disabled = false;
+                        c.className = `mode-card py-2 px-2 rounded border-2 font-black text-xs sm:text-sm cursor-pointer ${
+                            active ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
+                        }`;
+                    }
+                });
+            }
+
+            teamSizes.forEach(m => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.dataset.mode = m;
+                btn.className = `mode-card py-2 px-2 rounded border-2 font-black text-xs sm:text-sm cursor-pointer ${
+                    m === state.selectedTeamSize ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
+                }`;
+                btn.textContent = m;
+                btn.onclick = () => {
+                    if (state.selectedSpecialMode === '데스매치' || state.selectedSpecialMode === '훈련장') return;
+                    state.selectedTeamSize = m;
+                    applySelectedModes();
+                };
+                modeGrid.appendChild(btn);
+            });
+
+            const specialModes = ['일반전', '데스매치', '팀 데스매치', '저격전', '칼전'];
+            const specialGrid = document.getElementById('special-mode-select-grid');
+            specialModes.forEach(sp => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.dataset.special = sp;
+                btn.className = `special-card py-2 px-2 rounded border-2 font-black text-xs cursor-pointer ${
+                    sp === state.selectedSpecialMode ? 'bg-rose-500 text-white border-rose-300' : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
+                }`;
+                btn.textContent = sp;
+                btn.onclick = () => {
+                    state.selectedSpecialMode = sp;
+                    applySelectedModes();
+                    document.querySelectorAll('.special-card').forEach(c => {
+                        const active = c.dataset.special === sp;
+                        c.className = `special-card py-2 px-2 rounded border-2 font-black text-xs cursor-pointer ${
+                            active ? 'bg-rose-500 text-white border-rose-300' : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
+                        }`;
+                    });
+                };
+                specialGrid.appendChild(btn);
+            });
+
+            const difficulties = ['하', '중', '상'];
+            const diffGrid = document.getElementById('difficulty-select-grid');
+            difficulties.forEach(d => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.dataset.diff = d;
+                btn.className = `diff-card py-2 px-3 rounded border-2 font-black text-base cursor-pointer ${
+                    d === state.selectedDifficulty ? 'bg-[#00f5d4] text-slate-950 border-teal-200' : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
+                }`;
+                btn.textContent = d;
+                btn.onclick = () => {
+                    state.selectedDifficulty = d;
+                    document.querySelectorAll('.diff-card').forEach(c => {
+                        const active = c.dataset.diff === d;
+                        c.className = `diff-card py-2 px-3 rounded border-2 font-black text-base cursor-pointer ${
+                            active ? 'bg-[#00f5d4] text-slate-950 border-teal-200' : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
+                        }`;
+                    });
+                };
+                diffGrid.appendChild(btn);
+            });
+
+            const sideList = document.getElementById('shop-sidearms-list');
+            SIDEARM_WEAPONS.forEach(w => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'w-full text-left bg-slate-950/90 hover:bg-slate-800 border border-slate-700 p-2.5 rounded flex justify-between items-center tactical-btn cursor-pointer';
+                btn.innerHTML = `
+                    <div>
+                        <div class="font-bold text-white text-sm">${w.name}</div>
+                        <div class="text-[11px] text-slate-400">${w.desc}</div>
+                    </div>
+                    <span class="font-extrabold text-amber-400 text-sm">${w.cost === 0 ? '기본 지급' : w.cost + ' 코인'}</span>
+                `;
+                btn.onclick = () => buyWeapon(w);
+                sideList.appendChild(btn);
+            });
+
+            const primList = document.getElementById('shop-primaries-list');
+            PRIMARY_WEAPONS.forEach(w => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'w-full text-left bg-slate-950/90 hover:bg-slate-800 border border-slate-700 p-3 rounded flex justify-between items-center tactical-btn cursor-pointer';
+                btn.innerHTML = `
+                    <div>
+                        <div class="font-bold text-white text-sm">${w.name}</div>
+                        <div class="text-[11px] text-slate-400">${w.desc}</div>
+                    </div>
+                    <span class="font-extrabold text-amber-400 text-sm">${w.cost === 0 ? '기본 지급' : w.cost + ' 코인'}</span>
+                `;
+                btn.onclick = () => buyWeapon(w);
+                primList.appendChild(btn);
+            });
+        }
+        initUI();
+
+        // ==========================================
+        // 7. THREE.JS 3D 씬, 1인칭 무기 모델 & 140x140 대형 전장 생성
+        // ==========================================
+        const canvas = document.getElementById('game-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x090f1c);
+        scene.fog = new THREE.FogExp2(0x090f1c, 0.0055);
+
+        const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 280);
+        camera.rotation.order = 'YXZ';
+        scene.add(camera);
+
+        scene.add(new THREE.HemisphereLight(0xe2e8f0, 0x1e293b, 0.95));
+        const sunLight = new THREE.DirectionalLight(0xffffff, 0.95);
+        sunLight.position.set(45, 78, 45);
+        sunLight.castShadow = true;
+        scene.add(sunLight);
+
+        const viewmodelHolder = new THREE.Group();
+        viewmodelHolder.position.set(0.28, -0.24, -0.45);
+        camera.add(viewmodelHolder);
+
+        const rifleModel = new THREE.Group();
+        const rBody = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.11, 0.65), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.25 }));
+        const rBarrel = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.25), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+        rBarrel.position.set(0, 0.02, -0.42);
+        const rNeon = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.015, 0.55), new THREE.MeshBasicMaterial({ color: 0xf43f5e }));
+        rNeon.position.y = 0.06;
+        rifleModel.add(rBody, rBarrel, rNeon);
+
+        const pistolModel = new THREE.Group();
+        const pSlide = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.08, 0.34), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8, roughness: 0.2 }));
+        const pGrip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.08), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+        pGrip.position.set(0, -0.08, 0.1);
+        pGrip.rotation.x = 0.25;
+        const pNeon = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.012, 0.28), new THREE.MeshBasicMaterial({ color: 0x00f5d4 }));
+        pNeon.position.y = 0.045;
+        pistolModel.add(pSlide, pGrip, pNeon);
+
+        const bladeModel = new THREE.Group();
+        const knifeGroup = new THREE.Group();
+
+        const gripMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85, metalness: 0.3 });
+        const guardMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.28, metalness: 0.9 });
+        const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.16, metalness: 0.94 });
+
+        // 모든 파츠를 knifeGroup 내부에서 +Y 축 일직선으로 정밀 정렬
+        // 1. 폼멜 (손잡이 끝 캡)
+        const pommel = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.022, 0.03, 12), guardMat);
+        pommel.position.set(0, -0.14, 0);
+
+        // 2. 손잡이 그립
+        const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.16, 12), gripMat);
+        grip.position.set(0, -0.05, 0);
+
+        // 3. 코등이 (Crossguard)
+        const guard = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.025, 0.045), guardMat);
+        guard.position.set(0, 0.04, 0);
+
+        // 4. 강철 도신 (Blade Body)
+        const bladeBody = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.34, 0.058), steelMat);
+        bladeBody.position.set(0, 0.22, 0);
+
+        // 5. 네온 에너지 칼날 엣지 (applyPlayerSkinTheme에서 색상 연동)
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.33, 0.012), new THREE.MeshBasicMaterial({ color: 0x00f5d4 }));
+        edge.position.set(0, 0.22, -0.028);
+
+        // 6. 뾰족한 칼끝 팁 (90도 회전 없이 정확히 +Y 위쪽을 향하고 bladeBody와 빈틈없이 연결)
+        const tipShape = new THREE.Shape();
+        tipShape.moveTo(0, 0.09);
+        tipShape.lineTo(-0.029, 0);
+        tipShape.lineTo(0.029, 0);
+        tipShape.closePath();
+
+        const tipGeo = new THREE.ExtrudeGeometry(tipShape, { depth: 0.016, bevelEnabled: false });
+        tipGeo.center();
+        tipGeo.rotateY(Math.PI / 2);
+        const tip = new THREE.Mesh(tipGeo, steelMat);
+        tip.position.set(0, 0.435, 0);
+
+        knifeGroup.add(pommel, grip, guard, bladeBody, edge, tip);
+        knifeGroup.rotation.set(-0.55, 0.25, 0.18);
+        knifeGroup.position.set(-0.02, -0.04, 0.0);
+        bladeModel.add(knifeGroup);
+
+        // 검기(슬래시 궤적) 아크 메시
+        const slashArc = new THREE.Mesh(
+            new THREE.RingGeometry(0.28, 0.44, 24, 1, -0.9, 1.8),
+            new THREE.MeshBasicMaterial({ color: 0x00f5d4, transparent: true, opacity: 0, side: THREE.DoubleSide })
+        );
+        slashArc.position.set(0, -0.02, -0.58);
+        camera.add(slashArc);
+
+        // 근접 칼 리얼 베기 애니메이션 상태
+        const bladeSwing = { active: false, progress: 0, comboDir: 1 };
+
+        const muzzleFlash = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.07, 0),
+            new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0 })
+        );
+        muzzleFlash.position.set(0, 0.02, -0.56);
+        viewmodelHolder.add(rifleModel, pistolModel, bladeModel, muzzleFlash);
+
+        // 1인칭 손목/장갑 스킨 아머
+        const gloveMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.4, metalness: 0.5 });
+        const gloveTrimMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+        const playerGlove = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.08, 0.24), gloveMat);
+        playerGlove.position.set(0.03, -0.07, 0.14);
+        const playerGloveBand = new THREE.Mesh(new THREE.BoxGeometry(0.096, 0.02, 0.06), gloveTrimMat);
+        playerGloveBand.position.set(0.03, -0.07, 0.08);
+        viewmodelHolder.add(playerGlove, playerGloveBand);
+
+        function applyPlayerSkinTheme(agentId) {
+            const ag = AGENTS[agentId];
+            if (!ag) return;
+            const eq = SKIN_CATALOG.find(s => s.id === state.equippedSkinId);
+            const armorHex = (eq && eq.armor !== null) ? eq.armor : ag.skin.armor;
+            const visorHex = (eq && eq.color !== null) ? eq.color : ag.skin.visor;
+            gloveMat.color.setHex(armorHex);
+            gloveTrimMat.color.setHex(visorHex);
+            rNeon.material.color.setHex(visorHex);
+            pNeon.material.color.setHex(visorHex);
+            edge.material.color.setHex(visorHex);
+            slashArc.material.color.setHex(visorHex);
+        }
+
+        // 랜덤 대형 맵 3종 생성 및 준비 시간 방어 장벽
+        let allyBarrier = null;
+        let enemyBarrier = null;
+
+        function buildRandomMap() {
+            mapMeshes.forEach(m => scene.remove(m));
+            mapMeshes.length = 0;
+            colliders.length = 0;
+
+            const chosen = MAPS[Math.floor(Math.random() * MAPS.length)];
+            state.currentMap = chosen;
+            document.getElementById('minimap-map-name').textContent = chosen.name;
+
+            // 140x140 바닥 그리드 텍스처
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = chosen.floorColor;
+            ctx.fillRect(0, 0, 256, 256);
+            ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(0, 0, 256, 256);
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(36, 36);
+
+            const floor = new THREE.Mesh(
+                new THREE.PlaneGeometry(140, 140),
+                new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, metalness: 0.15 })
+            );
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+            mapMeshes.push(floor);
+
+            // 외곽 경계벽 (±70)
+            const outerMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 });
+            [[0, 70, 142, 2.0, 11], [0, -70, 142, 2.0, 11], [-70, 0, 2.0, 142, 11], [70, 0, 2.0, 142, 11]].forEach(([x, z, w, d, h]) => {
+                const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), outerMat);
+                wall.position.set(x, h / 2, z);
+                scene.add(wall);
+                mapMeshes.push(wall);
+            });
+
+            // 고지대 플랫폼, 건물, 망루, 구름다리 & 엄폐물 블록
+            const wallMat = new THREE.MeshStandardMaterial({ color: chosen.wallColor, roughness: 0.55, metalness: 0.25 });
+            const platMat = new THREE.MeshStandardMaterial({ color: chosen.platColor, roughness: 0.45, metalness: 0.35 });
+            const accentMat = new THREE.MeshBasicMaterial({ color: chosen.accentColor });
+
+            chosen.blocks.forEach(([x, z, w, d, h, baseY, isClimbable]) => {
+                const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), isClimbable ? platMat : wallMat);
+                mesh.position.set(x, baseY + h / 2, z);
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                scene.add(mesh);
+                mapMeshes.push(mesh);
+
+                if (isClimbable) {
+                    const edgeStrip = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.12, d + 0.06), accentMat);
+                    edgeStrip.position.set(x, baseY + h - 0.05, z);
+                    scene.add(edgeStrip);
+                    mapMeshes.push(edgeStrip);
+                } else if (h >= 7) {
+                    // 고층 건물 상단 네온 라인 장식
+                    const roofTrim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.1, 0.22, d + 0.1), accentMat);
+                    roofTrim.position.set(x, baseY + h - 0.2, z);
+                    scene.add(roofTrim);
+                    mapMeshes.push(roofTrim);
+                }
+
+                colliders.push({
+                    minX: x - w / 2,
+                    maxX: x + w / 2,
+                    minZ: z - d / 2,
+                    maxZ: z + d / 2,
+                    bottomY: baseY,
+                    topY: baseY + h
+                });
+            });
+
+            // 10초 준비 시간 스폰 에너지 장벽 (z = ±44)
+            const barrierMat = new THREE.MeshBasicMaterial({ color: 0x00f5d4, transparent: true, opacity: 0.22, side: THREE.DoubleSide });
+            allyBarrier = new THREE.Mesh(new THREE.PlaneGeometry(138, 7), barrierMat);
+            allyBarrier.position.set(0, 3.5, 44);
+            scene.add(allyBarrier);
+            mapMeshes.push(allyBarrier);
+
+            enemyBarrier = new THREE.Mesh(new THREE.PlaneGeometry(138, 7), barrierMat);
+            enemyBarrier.position.set(0, 3.5, -44);
+            scene.add(enemyBarrier);
+            mapMeshes.push(enemyBarrier);
+        }
+
+        // 무기 슬롯 & 상점 구매 함수
+        function getCurrentPlayerWeapon() {
+            if (state.activeSlot === 1 && state.primaryWeapon) return state.primaryWeapon;
+            if (state.activeSlot === 3) return MELEE_BLADE;
+            return state.sidearmWeapon;
+        }
+
+        function switchWeaponSlot(slot) {
+            if (state.gameType === 'SNIPER' && slot !== 1) return;
+            if (state.gameType === 'KNIFE' && slot !== 3) return;
+            if (slot === 1 && !state.primaryWeapon) return;
+            state.activeSlot = slot;
+            state.isReloading = false;
+            setADS(false);
+            rifleModel.visible = (slot === 1);
+            pistolModel.visible = (slot === 2);
+            bladeModel.visible = (slot === 3);
+            updateHUD();
+        }
+
+        function toggleShop(forceState = null) {
+            const next = forceState !== null ? forceState : !state.shopOpen;
+            if (next && state.roundPhase !== 'BUY' && state.gameType !== 'TRAINING') {
+                addRadioLog('안내', '상점은 라운드 시작 10초 준비 시간에만 이용할 수 있습니다.', true);
+                return;
+            }
+            state.shopOpen = next;
+            const modal = document.getElementById('shop-modal');
+            if (state.shopOpen) {
+                document.getElementById('shop-credits').textContent = state.gameType === 'TRAINING' ? '무료 (∞)' : state.credits;
+                modal.classList.remove('hidden');
+                if (document.pointerLockElement) document.exitPointerLock();
+            } else {
+                modal.classList.add('hidden');
+                safeRequestPointerLock();
+            }
+        }
+
+        function buyWeapon(w) {
+            const isFree = state.gameType === 'TRAINING';
+            if (!isFree && state.credits < w.cost) {
+                addRadioLog('상점', '보유 코인이 부족합니다!', true);
+                return;
+            }
+            if (!isFree) state.credits -= w.cost;
+            if (w.slot === 1) {
+                state.primaryWeapon = w;
+                state.ammoPrimary = w.mag;
+                switchWeaponSlot(1);
+            } else {
+                state.sidearmWeapon = w;
+                state.ammoSidearm = w.mag;
+                switchWeaponSlot(2);
+            }
+            document.getElementById('shop-credits').textContent = isFree ? '무료 (∞)' : state.credits;
+            sfx.playSkill();
+            updateHUD();
+        }
+
+        function buyShield(amount, cost) {
+            const isFree = state.gameType === 'TRAINING';
+            if (!isFree && state.credits < cost) {
+                addRadioLog('상점', '보유 코인이 부족합니다!', true);
+                return;
+            }
+            if (state.shield >= amount) return;
+            if (!isFree) state.credits -= cost;
+            state.shield = amount;
+            document.getElementById('shop-credits').textContent = isFree ? '무료 (∞)' : state.credits;
+            sfx.playSkill();
+            updateHUD();
+        }
+
+        let trainingAgentOpen = false;
+        function toggleTrainingAgentModal(forceState = null) {
+            if (state.gameType !== 'TRAINING') return;
+            const next = forceState !== null ? forceState : !trainingAgentOpen;
+            trainingAgentOpen = next;
+            const modal = document.getElementById('training-agent-modal');
+            if (next) {
+                const grid = document.getElementById('training-agent-grid');
+                if (grid) {
+                    grid.innerHTML = '';
+                    Object.values(AGENTS).forEach(ag => {
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        const active = ag.id === state.selectedAgent;
+                        btn.className = `text-left p-3 rounded border-2 transition-all cursor-pointer ${
+                            active ? 'bg-slate-800 border-[#00f5d4]' : 'bg-slate-950/85 border-slate-800 hover:border-slate-600'
+                        }`;
+                        btn.innerHTML = `
+                            <div class="flex justify-between items-center">
+                                <span class="text-[10px] font-bold" style="color:${ag.color}">${ag.role}</span>
+                                <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${ag.color}"></span>
+                            </div>
+                            <div class="text-lg font-black text-white leading-tight my-0.5">${ag.id}</div>
+                            <div class="text-[10px] text-slate-300 leading-tight space-y-0.5">
+                                <div><strong class="text-amber-400">[C]</strong> ${ag.skills.C.name}</div>
+                                <div><strong class="text-amber-400">[Q]</strong> ${ag.skills.Q.name}</div>
+                                <div><strong class="text-amber-400">[E]</strong> ${ag.skills.E.name}</div>
+                                <div><strong class="text-rose-400">[X]</strong> ${ag.skills.X.name}</div>
+                            </div>
+                        `;
+                        btn.onclick = () => {
+                            state.selectedAgent = ag.id;
+                            if (entities[0] && entities[0].isPlayer) entities[0].agentId = ag.id;
+                            state.skillCooldowns = { C: 0, Q: 0, E: 0 };
+                            state.ultPoints = state.ultMax; // 훈련장에서는 교체 시 궁극기 바로 테스트 가능
+                            applyPlayerSkinTheme(ag.id);
+                            updateHUD();
+                            addRadioLog('훈련장', `요원이 [${ag.id}](으)로 변경되었습니다!`, true);
+                            toggleTrainingAgentModal(false);
+                        };
+                        grid.appendChild(btn);
+                    });
+                }
+                modal.classList.remove('hidden');
+                if (document.pointerLockElement) {
+                    try { document.exitPointerLock(); } catch (e) {}
+                }
+            } else {
+                modal.classList.add('hidden');
+                safeRequestPointerLock();
+            }
+        }
+
+        // ==========================================
+        // 8. 3D 요원 캐릭터 & 자아(자율 판단) AI
+        // ==========================================
+        const AI_NAMES_ALLY = ['노바', '카이', '소라', '링스'];
+        const AI_NAMES_ENEMY = ['바이퍼', '드레이크', '제로', '크로노스', '스펙트라'];
+
+        function createNameSprite(text, isAlly) {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 64;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = isAlly ? 'rgba(14, 116, 144, 0.88)' : 'rgba(190, 18, 60, 0.88)';
+            ctx.fillRect(12, 12, 232, 40);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 20px "Noto Sans KR", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(text, 128, 39);
+            const tex = new THREE.CanvasTexture(c);
+            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+            sprite.scale.set(2.0, 0.5, 1);
+            sprite.position.y = 2.32;
+            return sprite;
+        }
+
+        function createBotMesh(agentId, isAlly, labelText) {
+            const group = new THREE.Group();
+            const ag = AGENTS[agentId];
+            const sk = ag.skin;
+
+            const armorMat = new THREE.MeshStandardMaterial({ color: sk.armor, roughness: 0.38, metalness: 0.45 });
+            const trimMat = new THREE.MeshBasicMaterial({ color: sk.visor });
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.6 });
+
+            const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.26, 0.55, 12), darkMat);
+            legs.position.y = 0.28;
+            group.add(legs);
+
+            const body = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.31, 0.85, 14), armorMat);
+            body.position.y = 0.96;
+            body.userData = { isEntityPart: true, part: 'body' };
+            group.add(body);
+
+            const core = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.24, 0.42), trimMat);
+            core.position.y = 1.08;
+            group.add(core);
+
+            const teamRing = new THREE.Mesh(
+                new THREE.RingGeometry(0.42, 0.54, 24),
+                new THREE.MeshBasicMaterial({ color: isAlly ? 0x00f5d4 : 0xf43f5e, side: THREE.DoubleSide })
+            );
+            teamRing.rotation.x = -Math.PI / 2;
+            teamRing.position.y = 0.03;
+            group.add(teamRing);
+
+            const head = new THREE.Mesh(
+                new THREE.SphereGeometry(0.24, 14, 14),
+                new THREE.MeshStandardMaterial({ color: sk.trim, roughness: 0.3, metalness: 0.4 })
+            );
+            head.position.y = 1.68;
+            head.userData = { isEntityPart: true, part: 'head' };
+            group.add(head);
+
+            const visor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.11, 0.26), trimMat);
+            visor.position.set(0, 1.69, -0.14);
+            group.add(visor);
+
+            if (sk.style === 'wings') {
+                const lWing = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.18, 0.06), trimMat);
+                lWing.position.set(-0.45, 1.25, 0.24); lWing.rotation.set(0.2, 0.35, 0.35);
+                const rWing = lWing.clone();
+                rWing.position.x = 0.45; rWing.rotation.set(0.2, -0.35, -0.35);
+                group.add(lWing, rWing);
+            } else if (sk.style === 'cape') {
+                const cape = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.05, 0.05), armorMat);
+                cape.position.set(0, 0.92, 0.34); cape.rotation.x = 0.18;
+                group.add(cape);
+            } else if (sk.style === 'pauldrons') {
+                const lPad = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.44), trimMat);
+                lPad.position.set(-0.48, 1.28, 0);
+                const rPad = lPad.clone(); rPad.position.x = 0.48;
+                group.add(lPad, rPad);
+            } else if (sk.style === 'halo') {
+                const halo = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.03, 8, 24), trimMat);
+                halo.rotation.x = Math.PI / 2; halo.position.y = 2.02;
+                group.add(halo);
+            } else if (sk.style === 'crest') {
+                const crest = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.36, 6), trimMat);
+                crest.position.set(0, 1.98, 0.04); crest.rotation.x = -0.3;
+                group.add(crest);
+            } else if (sk.style === 'crystals') {
+                const c1 = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), trimMat);
+                c1.position.set(-0.36, 1.48, 0.24);
+                const c2 = c1.clone(); c2.position.x = 0.36;
+                group.add(c1, c2);
+            } else if (sk.style === 'hood') {
+                const hood = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.42, 12), darkMat);
+                hood.position.set(0, 1.82, 0.05); hood.rotation.x = -0.25;
+                group.add(hood);
+            } else if (sk.style === 'heavy') {
+                const pack = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.72, 0.36), darkMat);
+                pack.position.set(0, 1.08, 0.32);
+                const bar = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.14, 0.14), trimMat);
+                bar.position.set(0, 1.42, 0.34);
+                group.add(pack, bar);
+            } else if (sk.style === 'fins') {
+                const lFin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.38, 0.22), trimMat);
+                lFin.position.set(-0.26, 1.78, 0.05); lFin.rotation.z = 0.3;
+                const rFin = lFin.clone(); rFin.position.x = 0.26; rFin.rotation.z = -0.3;
+                group.add(lFin, rFin);
+            } else if (sk.style === 'rings') {
+                const orbRing = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.025, 8, 28), trimMat);
+                orbRing.rotation.set(Math.PI / 3, 0.2, 0); orbRing.position.y = 1.15;
+                group.add(orbRing);
+            }
+
+            group.add(createNameSprite(`${labelText} [${agentId}]`, isAlly));
+            scene.add(group);
+            return group;
+        }
+
+        function addRadioLog(sender, msg, isAlly = true) {
+            const feed = document.getElementById('ai-radio-feed');
+            const item = document.createElement('div');
+            item.className = `px-2.5 py-1 rounded text-[11px] font-bold backdrop-blur-sm border-r-2 ${
+                isAlly ? 'bg-sky-950/88 border-sky-400 text-sky-100' : 'bg-rose-950/88 border-rose-500 text-rose-100'
+            }`;
+            item.textContent = `[${sender}] ${msg}`;
+            feed.prepend(item);
+            if (feed.children.length > 4) feed.lastChild.remove();
+            setTimeout(() => { if (item.parentNode) item.remove(); }, 4500);
+        }
+
+        function addTagLog(attackerName, victimName, isHead, isPlayerKill) {
+            const feed = document.getElementById('tag-feed');
+            const item = document.createElement('div');
+            item.className = `px-2.5 py-1 rounded text-xs font-extrabold ${
+                isPlayerKill ? 'bg-amber-500/95 text-slate-950' : 'bg-slate-900/90 text-slate-200 border border-slate-700'
+            }`;
+            item.textContent = `${attackerName} ${isHead ? '⚡헤드샷' : '➔'} ${victimName}`;
+            feed.prepend(item);
+            if (feed.children.length > 4) feed.lastChild.remove();
+            setTimeout(() => { if (item.parentNode) item.remove(); }, 4000);
+        }
+
+        function spawnTeamsForMatch() {
+            entities.forEach(e => { if (e.mesh) scene.remove(e.mesh); });
+            entities.length = 0;
+
+            const allAgentIds = Object.keys(AGENTS);
+            const isDM = state.gameType === 'DM';
+            const isTraining = state.gameType === 'TRAINING';
+            const dmNames = ['바이퍼', '드레이크', '제로', '크로노스', '스펙트라', '노바', '카이', '소라', '링스'];
+
+            entities.push({
+                id: 'PLAYER',
+                name: '나',
+                isPlayer: true,
+                isAlly: true,
+                agentId: state.selectedAgent,
+                alive: true,
+                hp: 100,
+                shield: isDM ? 50 : 0,
+                credits: isTraining ? 9999 : 200,
+                kills: 0,
+                weapon: state.gameType === 'SNIPER' ? PRIMARY_WEAPONS[4] : SIDEARM_WEAPONS[0],
+                pos: state.pos,
+                yaw: 0
+            });
+
+            if (isTraining) {
+                // 훈련장용 다양한 거리/위치 더미 8기 (근거리/중거리/장거리/측면)
+                const dummySpecs = [
+                    { name: '근거리 더미 1', x: -8, y: 0, z: 36, hp: 100, shield: 0, ag: '타이탄' },
+                    { name: '근거리 더미 2', x: 8, y: 0, z: 36, hp: 100, shield: 0, ag: '이지스' },
+                    { name: '중거리 더미 1', x: -16, y: 0, z: 16, hp: 100, shield: 25, ag: '제피르' },
+                    { name: '중거리 더미 2', x: 0, y: 0, z: 14, hp: 100, shield: 50, ag: '블레이즈' },
+                    { name: '중거리 더미 3', x: 16, y: 0, z: 16, hp: 100, shield: 25, ag: '프로스트' },
+                    { name: '장거리 더미 1', x: -24, y: 0, z: -12, hp: 100, shield: 50, ag: '리콘-X' },
+                    { name: '장거리 더미 2', x: 0, y: 0, z: -22, hp: 100, shield: 50, ag: '볼텍스' },
+                    { name: '장거리 더미 3', x: 24, y: 0, z: -12, hp: 100, shield: 50, ag: '오라클' }
+                ];
+                dummySpecs.forEach((d, i) => {
+                    const mesh = createBotMesh(d.ag, false, d.name);
+                    mesh.children.forEach(c => { if (c.userData) c.userData.ownerId = `DUMMY_${i}`; });
+                    const pos = new THREE.Vector3(d.x, d.y, d.z);
+                    mesh.position.copy(pos);
+                    entities.push({
+                        id: `DUMMY_${i}`,
+                        name: d.name,
+                        isPlayer: false,
+                        isAlly: false,
+                        isDummy: true,
+                        spawnPos: pos.clone(),
+                        maxHp: d.hp,
+                        maxShield: d.shield,
+                        agentId: d.ag,
+                        alive: true,
+                        hp: d.hp,
+                        shield: d.shield,
+                        credits: 0,
+                        kills: 0,
+                        weapon: SIDEARM_WEAPONS[0],
+                        pos,
+                        velY: 0,
+                        yaw: 0,
+                        mesh
+                    });
+                });
+                return;
+            }
+
+            if (!isDM) {
+                for (let i = 1; i < state.allyCount; i++) {
+                    const agId = allAgentIds[(i * 2) % allAgentIds.length];
+                    const botName = AI_NAMES_ALLY[(i - 1) % AI_NAMES_ALLY.length];
+                    const mesh = createBotMesh(agId, true, botName);
+                    mesh.children.forEach(c => { if (c.userData) c.userData.ownerId = `ALLY_${i}`; });
+                    entities.push({
+                        id: `ALLY_${i}`,
+                        name: botName,
+                        isPlayer: false,
+                        isAlly: true,
+                        agentId: agId,
+                        alive: true,
+                        hp: 100,
+                        shield: 0,
+                        credits: 200,
+                        kills: 0,
+                        weapon: state.gameType === 'SNIPER' ? PRIMARY_WEAPONS[4] : SIDEARM_WEAPONS[0],
+                        pos: new THREE.Vector3(-22 + i * 9, 0, 56),
+                        velY: 0,
+                        yaw: 0,
+                        mesh,
+                        strafeDir: Math.random() > 0.5 ? 1 : -1,
+                        aiTimer: 1 + Math.random() * 2,
+                        fireCooldown: 0.5,
+                        skillCooldown: 4 + Math.random() * 4,
+                        radioCooldown: 3 + Math.random() * 5
+                    });
+                }
+            }
+
+            for (let i = 0; i < state.enemyCount; i++) {
+                const agId = allAgentIds[(i * 3 + 1) % allAgentIds.length];
+                const botName = isDM ? dmNames[i % dmNames.length] : AI_NAMES_ENEMY[i % AI_NAMES_ENEMY.length];
+                const mesh = createBotMesh(agId, false, botName);
+                mesh.children.forEach(c => { if (c.userData) c.userData.ownerId = `ENEMY_${i}`; });
+                const angle = (i / Math.max(1, state.enemyCount)) * Math.PI * 2;
+                const spawnPos = isDM
+                    ? new THREE.Vector3(Math.cos(angle) * 44, 0, Math.sin(angle) * 44)
+                    : new THREE.Vector3(-22 + i * 9, 0, -56);
+                entities.push({
+                    id: `ENEMY_${i}`,
+                    name: botName,
+                    isPlayer: false,
+                    isAlly: false,
+                    agentId: agId,
+                    alive: true,
+                    hp: 100,
+                    shield: isDM ? 50 : 0,
+                    credits: 200,
+                    kills: 0,
+                    weapon: state.gameType === 'SNIPER' ? PRIMARY_WEAPONS[4] : (isDM ? PRIMARY_WEAPONS[2] : SIDEARM_WEAPONS[0]),
+                    pos: spawnPos,
+                    velY: 0,
+                    yaw: Math.PI,
+                    mesh,
+                    strafeDir: Math.random() > 0.5 ? 1 : -1,
+                    aiTimer: 1 + Math.random() * 2,
+                    fireCooldown: 0.6,
+                    skillCooldown: 5 + Math.random() * 4,
+                    radioCooldown: 4 + Math.random() * 6
+                });
+            }
+        }
+
+        // ==========================================
+        // 10. 요원별 4개 고유 스킬 발동 (C, Q, E, X) + 3D 공간 이펙트 생성
+        // ==========================================
+        function triggerScreenTint(rgbaColor, duration = 450) {
+            const ov = document.getElementById('screen-fx-overlay');
+            ov.style.backgroundColor = rgbaColor;
+            ov.style.opacity = '1';
+            setTimeout(() => { ov.style.opacity = '0'; }, duration);
+        }
+
+        function spawn3DSkillVisual(type, originPos, forwardVec, colorHex, duration = 4.0, extra = {}) {
+            let mesh = null;
+            if (type === 'SMOKE_PROJ') {
+                // 1.5초 동안 날아가는 연막 투사체 (비행 중 벽 충돌 시 즉시 연막 전개)
+                mesh = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.32, 14, 12),
+                    new THREE.MeshBasicMaterial({ color: colorHex })
+                );
+                mesh.position.set(originPos.x, originPos.y, originPos.z).add(forwardVec.clone().multiplyScalar(0.8));
+                scene.add(mesh);
+                activeSkillEffects.push({
+                    type: 'SMOKE_PROJ',
+                    mesh,
+                    colorHex,
+                    radius: extra.radius || 4.8,
+                    smokeDuration: duration,
+                    vel: forwardVec.clone().multiplyScalar(extra.speed || 15),
+                    life: extra.flightTime || 1.5,
+                    maxLife: extra.flightTime || 1.5
+                });
+                return;
+            } else if (type === 'SMOKE_DOME') {
+                const rad = extra.radius || 4.8;
+                mesh = new THREE.Mesh(
+                    new THREE.SphereGeometry(rad, 22, 18),
+                    new THREE.MeshBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.97, side: THREE.DoubleSide })
+                );
+                const innerGlow = new THREE.Mesh(
+                    new THREE.SphereGeometry(rad * 0.96, 18, 14),
+                    new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+                );
+                mesh.add(innerGlow);
+                mesh.position.copy(originPos).add(forwardVec.clone().multiplyScalar(extra.dist || 0));
+                mesh.position.y = 2.1;
+            } else if (type === 'GROUND_ZONE') {
+                mesh = new THREE.Mesh(
+                    new THREE.CylinderGeometry(extra.radius || 5.5, extra.radius || 5.5, 0.18, 28),
+                    new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.45 })
+                );
+                mesh.position.copy(originPos).add(forwardVec.clone().multiplyScalar(extra.dist || 9));
+                mesh.position.y = 0.12;
+            } else if (type === 'SONAR_WAVE') {
+                mesh = new THREE.Mesh(
+                    new THREE.RingGeometry(0.8, 1.6, 36),
+                    new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+                );
+                mesh.rotation.x = -Math.PI / 2;
+                mesh.position.set(originPos.x, 0.35, originPos.z);
+            } else if (type === 'ENERGY_WALL') {
+                mesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(8.5, 3.4, 0.35),
+                    new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.48 })
+                );
+                const wallPos = originPos.clone().add(forwardVec.clone().multiplyScalar(5.5));
+                mesh.position.set(wallPos.x, 1.7, wallPos.z);
+                mesh.rotation.y = Math.atan2(-forwardVec.x, -forwardVec.z);
+            } else if (type === 'ORBITAL_BEAM') {
+                mesh = new THREE.Mesh(
+                    new THREE.CylinderGeometry(3.2, 3.2, 28, 24),
+                    new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.65 })
+                );
+                const beamPos = originPos.clone().add(forwardVec.clone().multiplyScalar(12));
+                mesh.position.set(beamPos.x, 14, beamPos.z);
+            } else if (type === 'PIERCE_BEAM') {
+                mesh = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.45, 0.45, 65, 16),
+                    new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.88 })
+                );
+                const midPos = originPos.clone().add(forwardVec.clone().multiplyScalar(32));
+                mesh.position.set(midPos.x, originPos.y - 0.15, midPos.z);
+                mesh.rotation.z = Math.PI / 2;
+                mesh.rotation.y = Math.atan2(-forwardVec.z, forwardVec.x);
+            } else if (type === 'AURA_RING') {
+                mesh = new THREE.Mesh(
+                    new THREE.TorusGeometry(1.1, 0.08, 10, 28),
+                    new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85 })
+                );
+                mesh.rotation.x = Math.PI / 2;
+                mesh.position.set(originPos.x, 0.4, originPos.z);
+            } else if (type === 'DECOY') {
+                mesh = createBotMesh(extra.agentId || '스펙터', true, '홀로그램 분신');
+                mesh.position.set(originPos.x, 0, originPos.z);
+            }
+
+            if (mesh) {
+                scene.add(mesh);
+                activeSkillEffects.push({
+                    type, mesh,
+                    radius: extra.radius || 4.8,
+                    vel: extra.vel || new THREE.Vector3(),
+                    life: duration,
+                    maxLife: duration,
+                    followPlayer: !!extra.followPlayer
+                });
+            }
+        }
+
+        function isPointInSmoke(x, y, z) {
+            for (const fx of activeSkillEffects) {
+                if (fx.type === 'SMOKE_DOME') {
+                    const p = fx.mesh.position;
+                    const d = Math.hypot(x - p.x, y - p.y, z - p.z);
+                    if (d <= (fx.radius || 4.8)) return true;
+                }
+            }
+            return false;
+        }
+
+        function updateSkillVisuals(dt) {
+            for (let i = activeSkillEffects.length - 1; i >= 0; i--) {
+                const fx = activeSkillEffects[i];
+                fx.life -= dt;
+
+                if (fx.type === 'SMOKE_PROJ') {
+                    // 연막이 날아가는 1.5초 동안 플레이어의 시선(마우스) 방향으로 실시간 조종!
+                    const steerSpeed = 15;
+                    const aimDir = new THREE.Vector3(0, 0, -1).applyEuler(camera.rotation).normalize();
+                    fx.vel.lerp(aimDir.multiplyScalar(steerSpeed), Math.min(1, 8 * dt));
+
+                    const nextX = fx.mesh.position.x + fx.vel.x * dt;
+                    const nextY = Math.max(0.6, Math.min(16, fx.mesh.position.y + fx.vel.y * dt));
+                    const nextZ = fx.mesh.position.z + fx.vel.z * dt;
+                    let hitWall = Math.abs(nextX) >= 68.5 || Math.abs(nextZ) >= 68.5;
+
+                    if (!hitWall) {
+                        for (const c of colliders) {
+                            if (nextX + 0.35 > c.minX && nextX - 0.35 < c.maxX &&
+                                nextZ + 0.35 > c.minZ && nextZ - 0.35 < c.maxZ &&
+                                nextY >= c.bottomY && nextY <= c.topY) {
+                                hitWall = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!hitWall) {
+                        fx.mesh.position.set(nextX, nextY, nextZ);
+                        fx.mesh.rotation.x += 8 * dt;
+                    }
+
+                    if (hitWall || fx.life <= 0) {
+                        const deployPos = fx.mesh.position.clone();
+                        scene.remove(fx.mesh);
+                        activeSkillEffects.splice(i, 1);
+                        spawn3DSkillVisual('SMOKE_DOME', deployPos, new THREE.Vector3(), fx.colorHex, fx.smokeDuration, { radius: fx.radius, dist: 0 });
+                    }
+                    continue;
+                }
+
+                if (fx.life <= 0) {
+                    scene.remove(fx.mesh);
+                    activeSkillEffects.splice(i, 1);
+                    continue;
+                }
+                if (fx.type === 'SONAR_WAVE') {
+                    const s = 1 + (1 - fx.life / fx.maxLife) * 48;
+                    fx.mesh.scale.set(s, s, 1);
+                    fx.mesh.material.opacity = (fx.life / fx.maxLife) * 0.85;
+                } else if (fx.type === 'AURA_RING' && fx.followPlayer) {
+                    fx.mesh.position.set(state.pos.x, state.pos.y - 1.25, state.pos.z);
+                    fx.mesh.rotation.z += 4 * dt;
+                } else if (fx.type === 'DECOY') {
+                    fx.mesh.position.addScaledVector(fx.vel, dt);
+                } else if (fx.type === 'ORBITAL_BEAM' || fx.type === 'PIERCE_BEAM') {
+                    fx.mesh.material.opacity = (fx.life / fx.maxLife) * 0.82;
+                }
+            }
+
+            // 플레이어가 연막 안에 들어갔을 때 화면 완전 차단 오버레이 활성화
+            const smokeOv = document.getElementById('smoke-overlay');
+            if (smokeOv) {
+                const inSmoke = state.playerAlive && isPointInSmoke(state.pos.x, state.pos.y, state.pos.z);
+                smokeOv.style.opacity = inSmoke ? '0.96' : '0';
+            }
+        }
+
+        function damageNearbyEnemies(originPos, radius, dmg, label) {
+            let hitCount = 0;
+            entities.forEach(e => {
+                if (!e.isAlly && e.alive && e.pos.distanceTo(originPos) <= radius) {
+                    applyDamage(entities[0], e, dmg, false);
+                    hitCount++;
+                }
+            });
+            if (hitCount > 0) {
+                sfx.playHit(false);
+                triggerHitmarker(false);
+            }
+            addRadioLog(`나 (${state.selectedAgent})`, `${label} 발동! (${hitCount}명 적중)`, true);
+        }
+
+        function activateSkill(keyChar) {
+            if (!state.playerAlive) return;
+            if (state.roundPhase === 'BUY') {
+                addRadioLog('안내', '준비 시간에는 스킬을 사용할 수 없습니다.', true);
+                return;
+            }
+            if (state.roundPhase !== 'COMBAT') return;
+            const ag = AGENTS[state.selectedAgent];
+            const sk = ag.skills[keyChar];
+
+            if (keyChar === 'X') {
+                if (state.ultPoints < state.ultMax) {
+                    addRadioLog('안내', `궁극기 충전 부족 (${state.ultPoints}/${state.ultMax})`, true);
+                    return;
+                }
+                state.ultPoints = 0;
+            } else {
+                if (state.skillCooldowns[keyChar] > 0) {
+                    addRadioLog('안내', `[${keyChar}] ${sk.name} 재사용 대기 중 (${Math.ceil(state.skillCooldowns[keyChar])}초)`, true);
+                    return;
+                }
+                state.skillCooldowns[keyChar] = sk.cd;
+            }
+
+            const forward = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
+
+            if (keyChar === 'C') {
+                if (state.selectedAgent === '프로스트') {
+                    state.velY = 9.8;
+                    state.onGround = false;
+                    state.shield = Math.min(50, state.shield + 20);
+                    spawn3DSkillVisual('GROUND_ZONE', state.pos, new THREE.Vector3(), ag.hex, 3.5, { radius: 2.6, dist: 0 });
+                    triggerScreenTint('rgba(103, 232, 249, 0.24)');
+                } else if (state.selectedAgent === '이지스' || state.selectedAgent === '블레이즈') {
+                    state.hp = Math.min(100, state.hp + 30);
+                    spawn3DSkillVisual('ENERGY_WALL', state.pos, forward, ag.hex, 5.5);
+                    triggerScreenTint('rgba(16, 185, 129, 0.24)');
+                } else if (state.selectedAgent === '타이탄') {
+                    state.shield = Math.min(50, state.shield + 35);
+                    spawn3DSkillVisual('AURA_RING', state.pos, forward, ag.hex, 4.0, { followPlayer: true });
+                    triggerScreenTint('rgba(239, 68, 68, 0.24)');
+                } else if (state.selectedAgent === '리콘-X') {
+                    state.buffTimers.recon = Math.max(state.buffTimers.recon, 3.5);
+                    spawn3DSkillVisual('SONAR_WAVE', state.pos, forward, ag.hex, 1.4);
+                    triggerScreenTint('rgba(168, 85, 247, 0.22)');
+                } else if (state.selectedAgent === '볼트' || state.selectedAgent === '오라클') {
+                    state.buffTimers.slowEnemies = 4.5;
+                    spawn3DSkillVisual('SMOKE_PROJ', state.pos, forward, ag.hex, 5.0, { radius: 4.5, flightTime: 1.5, speed: 15 });
+                    triggerScreenTint('rgba(45, 212, 191, 0.22)');
+                } else if (state.selectedAgent === '스펙터') {
+                    state.buffTimers.speed = Math.max(state.buffTimers.speed, 4.0);
+                    spawn3DSkillVisual('DECOY', state.pos, forward, ag.hex, 4.5, { agentId: '스펙터', vel: forward.clone().multiplyScalar(5.5) });
+                } else {
+                    state.buffTimers.speed = Math.max(state.buffTimers.speed, 4.0);
+                    spawn3DSkillVisual('SMOKE_PROJ', state.pos, forward, ag.hex, 5.5, { radius: 4.4, flightTime: 1.5, speed: 15 });
+                    triggerScreenTint('rgba(56, 189, 248, 0.2)');
+                }
+                addRadioLog(`나 (${ag.id})`, `[C] ${sk.name} 전개!`, true);
+            } else if (keyChar === 'Q') {
+                if (state.selectedAgent === '제피르') {
+                    state.velY = 9.8;
+                    state.onGround = false;
+                    spawn3DSkillVisual('AURA_RING', state.pos, forward, ag.hex, 1.5, { followPlayer: true });
+                    triggerScreenTint('rgba(56, 189, 248, 0.24)');
+                    addRadioLog(`나 (${ag.id})`, `[Q] 상승 기류로 공중 도약!`, true);
+                } else if (state.selectedAgent === '리콘-X' || state.selectedAgent === '타이탄' || state.selectedAgent === '볼트') {
+                    const hitCenter = state.pos.clone().add(forward.clone().multiplyScalar(10));
+                    spawn3DSkillVisual('GROUND_ZONE', state.pos, forward, ag.hex, 2.2, { radius: 6.5, dist: 10 });
+                    damageNearbyEnemies(hitCenter, 8.5, 42, sk.name);
+                } else if (state.selectedAgent === '오라클') {
+                    state.hp = Math.min(100, state.hp + 40);
+                    spawn3DSkillVisual('AURA_RING', state.pos, forward, ag.hex, 3.0, { followPlayer: true });
+                    entities.forEach(e => {
+                        if (e.isAlly && !e.isPlayer && e.alive && e.pos.distanceTo(state.pos) < 20) {
+                            e.hp = Math.min(100, e.hp + 40);
+                        }
+                    });
+                    triggerScreenTint('rgba(45, 212, 191, 0.25)');
+                    addRadioLog(`나 (${ag.id})`, `[Q] 치유 파동으로 아군 에너지 회복!`, true);
+                } else {
+                    state.buffTimers.slowEnemies = 4.5;
+                    spawn3DSkillVisual('GROUND_ZONE', state.pos, forward, ag.hex, 4.5, { radius: 6.5, dist: 10 });
+                    triggerScreenTint('rgba(103, 232, 249, 0.22)');
+                    addRadioLog(`나 (${ag.id})`, `[Q] ${sk.name} 장판 전개! 상대 팀 이동 둔화!`, true);
+                }
+            } else if (keyChar === 'E') {
+                if (state.selectedAgent === '제피르' || state.selectedAgent === '스펙터' || state.selectedAgent === '타이탄') {
+                    spawn3DSkillVisual('AURA_RING', state.pos, forward, ag.hex, 1.5, { followPlayer: true });
+                    moveEntityWithCollision(state.pos, forward.clone().multiplyScalar(8.0), 1.7, true);
+                    if (state.selectedAgent === '스펙터') state.shield = Math.min(50, state.shield + 20);
+                    triggerScreenTint('rgba(0, 245, 212, 0.25)');
+                } else if (state.selectedAgent === '리콘-X' || state.selectedAgent === '오라클') {
+                    state.buffTimers.recon = Math.max(state.buffTimers.recon, 5.0);
+                    spawn3DSkillVisual('SONAR_WAVE', state.pos, forward, ag.hex, 1.8);
+                    triggerScreenTint('rgba(168, 85, 247, 0.24)');
+                } else if (state.selectedAgent === '이지스' || state.selectedAgent === '프로스트') {
+                    state.shield = Math.min(50, state.shield + 40);
+                    spawn3DSkillVisual('AURA_RING', state.pos, forward, ag.hex, 3.5, { followPlayer: true });
+                    entities.forEach(e => {
+                        if (e.isAlly && !e.isPlayer && e.alive && e.pos.distanceTo(state.pos) < 20) {
+                            e.shield = Math.min(50, e.shield + 40);
+                        }
+                    });
+                    triggerScreenTint('rgba(16, 185, 129, 0.24)');
+                } else if (state.selectedAgent === '블레이즈') {
+                    const hitCenter = state.pos.clone().add(forward.clone().multiplyScalar(9));
+                    spawn3DSkillVisual('GROUND_ZONE', state.pos, forward, ag.hex, 3.5, { radius: 6.0, dist: 9 });
+                    damageNearbyEnemies(hitCenter, 8.5, 45, sk.name);
+                } else {
+                    state.buffTimers.speed = Math.max(state.buffTimers.speed, 5.0);
+                    spawn3DSkillVisual('AURA_RING', state.pos, forward, ag.hex, 5.0, { followPlayer: true });
+                    triggerScreenTint('rgba(234, 179, 8, 0.24)');
+                }
+                addRadioLog(`나 (${ag.id})`, `[E] ${sk.name} 발동!`, true);
+            } else if (keyChar === 'X') {
+                // 요원 10종 완전 개별화된 궁극기 [X]
+                const id = state.selectedAgent;
+                if (id === '제피르') {
+                    // 칼날 폭풍: 8초 초고속/연사 + 전방 부채꼴 3발 검기 투척
+                    state.buffTimers.speed = 8.0;
+                    spawn3DSkillVisual('AURA_RING', state.pos, forward, ag.hex, 8.0, { followPlayer: true });
+                    let hits = 0;
+                    entities.forEach(e => {
+                        if (!e.isAlly && e.alive) {
+                            const toE = new THREE.Vector3(e.pos.x - state.pos.x, 0, e.pos.z - state.pos.z);
+                            if (toE.length() <= 30 && toE.normalize().dot(forward) > 0.65) {
+                                applyDamage(entities[0], e, 60, false);
+                                hits++;
+                            }
+                        }
+                    });
+                    if (hits > 0) { sfx.playHit(true); triggerHitmarker(true); }
+                    triggerScreenTint('rgba(56, 189, 248, 0.30)', 650);
+                    addRadioLog(`나 (${ag.id})`, `★ [칼날 폭풍] 해방! 전방 단검 투척 (${hits}명 적중)! ★`, true);
+                } else if (id === '리콘-X') {
+                    // 사냥꾼의 분노: 7초 전체 투시 + 전방 관통 에테르 레이저 빔
+                    state.buffTimers.recon = 7.0;
+                    spawn3DSkillVisual('PIERCE_BEAM', state.pos, forward, ag.hex, 1.8);
+                    spawn3DSkillVisual('SONAR_WAVE', state.pos, forward, ag.hex, 1.8);
+                    let hits = 0;
+                    entities.forEach(e => {
+                        if (!e.isAlly && e.alive) {
+                            const toE = new THREE.Vector3(e.pos.x - state.pos.x, 0, e.pos.z - state.pos.z);
+                            const dist = toE.length();
+                            if (dist <= 65 && toE.normalize().dot(forward) > 0.94) {
+                                applyDamage(entities[0], e, 100, true);
+                                hits++;
+                            }
+                        }
+                    });
+                    if (hits > 0) { sfx.playHit(true); triggerHitmarker(true); }
+                    triggerScreenTint('rgba(168, 85, 247, 0.32)', 700);
+                    addRadioLog(`나 (${ag.id})`, `★ [사냥꾼의 분노] 관통 빔 발사! (${hits}명 관통) ★`, true);
+                } else if (id === '이지스') {
+                    // 완전 보호: 모든 아군 체력 100 & 보호막 50 완충
+                    state.hp = 100;
+                    state.shield = 50;
+                    entities.forEach(e => { if (e.isAlly && e.alive) { e.hp = 100; e.shield = 50; } });
+                    spawn3DSkillVisual('AURA_RING', state.pos, forward, ag.hex, 5.0, { followPlayer: true });
+                    spawn3DSkillVisual('SONAR_WAVE', state.pos, forward, ag.hex, 2.2);
+                    triggerScreenTint('rgba(16, 185, 129, 0.32)', 750);
+                    addRadioLog(`나 (${ag.id})`, `★ [완전 보호] 아군 전원 체력·보호막 완충! ★`, true);
+                } else if (id === '볼텍스') {
+                    // 차원 폭풍: 거대 황금 구체 + 적 전체 7초 둔화 & 아군 7초 가속
+                    state.buffTimers.speed = 7.0;
+                    state.buffTimers.slowEnemies = 7.0;
+                    spawn3DSkillVisual('SMOKE_PROJ', state.pos, forward, ag.hex, 6.0, { radius: 6.5, flightTime: 1.5, speed: 15 });
+                    spawn3DSkillVisual('SONAR_WAVE', state.pos, forward, ag.hex, 2.2);
+                    triggerScreenTint('rgba(245, 158, 11, 0.30)', 700);
+                    addRadioLog(`나 (${ag.id})`, `★ [차원 폭풍] 적 전체 둔화 & 아군 초가속! ★`, true);
+                } else if (id === '블레이즈') {
+                    // 불사조 재점화: 본인 풀회복/풀쉴드 + 주변 화염 폭발 (65 피해)
+                    state.hp = 100;
+                    state.shield = 50;
+                    spawn3DSkillVisual('GROUND_ZONE', state.pos, new THREE.Vector3(), ag.hex, 3.0, { radius: 10.5, dist: 0 });
+                    spawn3DSkillVisual('SONAR_WAVE', state.pos, forward, ag.hex, 1.8);
+                    damageNearbyEnemies(state.pos, 12.0, 65, sk.name);
+                    triggerScreenTint('rgba(249, 115, 22, 0.36)', 700);
+                } else if (id === '프로스트') {
+                    // 절대영도 영역: 대형 빙결 장판 + 적 7초 둔화 + 40 피해 + 5초 투시
+                    state.buffTimers.slowEnemies = 7.0;
+                    state.buffTimers.recon = Math.max(state.buffTimers.recon, 5.0);
+                    const zoneCenter = state.pos.clone().add(forward.clone().multiplyScalar(14));
+                    spawn3DSkillVisual('GROUND_ZONE', state.pos, forward, ag.hex, 6.0, { radius: 11.0, dist: 14 });
+                    damageNearbyEnemies(zoneCenter, 12.5, 40, sk.name);
+                    triggerScreenTint('rgba(103, 232, 249, 0.32)', 700);
+                } else if (id === '스펙터') {
+                    // 어둠의 강림: 8초 연사 가속 + 전체 투시 + 홀로그램 분신 2기 소환
+                    state.buffTimers.speed = 8.0;
+                    state.buffTimers.recon = 8.0;
+                    const right = new THREE.Vector3(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
+                    spawn3DSkillVisual('DECOY', state.pos.clone().addScaledVector(right, -1.6), forward, ag.hex, 6.0, { agentId: '스펙터', vel: forward.clone().multiplyScalar(6.5) });
+                    spawn3DSkillVisual('DECOY', state.pos.clone().addScaledVector(right, 1.6), forward, ag.hex, 6.0, { agentId: '스펙터', vel: forward.clone().multiplyScalar(6.5) });
+                    triggerScreenTint('rgba(192, 132, 252, 0.32)', 700);
+                    addRadioLog(`나 (${ag.id})`, `★ [어둠의 강림] 분신 2기 소환 & 전체 투시! ★`, true);
+                } else if (id === '타이탄') {
+                    // 궤도 포격: 하늘에서 떨어지는 거대 붉은 레이저 빔 (110 광역 피해)
+                    const strikeCenter = state.pos.clone().add(forward.clone().multiplyScalar(14));
+                    spawn3DSkillVisual('ORBITAL_BEAM', state.pos, forward, ag.hex, 2.5);
+                    spawn3DSkillVisual('GROUND_ZONE', state.pos, forward, ag.hex, 2.8, { radius: 10.5, dist: 14 });
+                    damageNearbyEnemies(strikeCenter, 12.0, 110, sk.name);
+                    triggerScreenTint('rgba(239, 68, 68, 0.38)', 750);
+                } else if (id === '볼트') {
+                    // 초전도 방전: 연속 2회 전격 파동 + 7초 초고속 + 주변 55 전기 피해
+                    state.buffTimers.speed = 7.0;
+                    spawn3DSkillVisual('SONAR_WAVE', state.pos, forward, ag.hex, 1.6);
+                    setTimeout(() => spawn3DSkillVisual('SONAR_WAVE', state.pos, forward, ag.hex, 1.6), 300);
+                    damageNearbyEnemies(state.pos, 15.0, 55, sk.name);
+                    triggerScreenTint('rgba(234, 179, 8, 0.32)', 700);
+                } else {
+                    // 오라클 (운명의 예지): 아군 전원 보호막 +50 + 8초 전체 투시 + 6초 적 둔화
+                    state.buffTimers.recon = 8.0;
+                    state.buffTimers.slowEnemies = 6.0;
+                    state.shield = 50;
+                    entities.forEach(e => { if (e.isAlly && e.alive) e.shield = 50; });
+                    spawn3DSkillVisual('SONAR_WAVE', state.pos, forward, ag.hex, 2.4);
+                    spawn3DSkillVisual('AURA_RING', state.pos, forward, ag.hex, 6.0, { followPlayer: true });
+                    triggerScreenTint('rgba(45, 212, 191, 0.32)', 750);
+                    addRadioLog(`나 (${ag.id})`, `★ [운명의 예지] 아군 보호막 완충 & 8초 전체 투시! ★`, true);
+                }
+            }
+
+            updateHUD();
+        }
+
+        // ==========================================
+        // 11. 3D 고지대 플랫폼 & 단차 올라가기 물리 판정 (140x140 경계)
+        // ==========================================
+        function getGroundHeightAt(x, z, feetY) {
+            let maxGround = 0;
+            for (const c of colliders) {
+                if (x + 0.4 > c.minX && x - 0.4 < c.maxX && z + 0.4 > c.minZ && z - 0.4 < c.maxZ) {
+                    if (feetY >= c.topY - 0.45 && c.topY > maxGround) {
+                        maxGround = c.topY;
+                    }
+                }
+            }
+            return maxGround;
+        }
+
+        function moveEntityWithCollision(pos, deltaVec, eyeOffset = 1.7, isPlayer = false) {
+            const radius = 0.48;
+            const feetY = pos.y - eyeOffset;
+
+            let nextX = Math.max(-68.0, Math.min(68.0, pos.x + deltaVec.x));
+            let blockedX = false;
+            for (const c of colliders) {
+                if (nextX + radius > c.minX && nextX - radius < c.maxX &&
+                    pos.z + radius > c.minZ && pos.z - radius < c.maxZ) {
+                    if (feetY < c.topY - 0.45 && feetY + 1.7 > c.bottomY) {
+                        blockedX = true; break;
+                    }
+                }
+            }
+            if (!blockedX) pos.x = nextX;
+
+            let nextZ = Math.max(-68.0, Math.min(68.0, pos.z + deltaVec.z));
+            if (state.roundPhase === 'BUY') {
+                if (pos.z > 0 && nextZ < 44.2) nextZ = 44.2;
+                if (pos.z < 0 && nextZ > -44.2) nextZ = -44.2;
+            }
+            let blockedZ = false;
+            for (const c of colliders) {
+                if (pos.x + radius > c.minX && pos.x - radius < c.maxX &&
+                    nextZ + radius > c.minZ && nextZ - radius < c.maxZ) {
+                    if (feetY < c.topY - 0.45 && feetY + 1.7 > c.bottomY) {
+                        blockedZ = true; break;
+                    }
+                }
+            }
+            if (!blockedZ) pos.z = nextZ;
+
+            const newGround = getGroundHeightAt(pos.x, pos.z, feetY);
+            if (newGround > feetY && newGround - feetY <= 0.45) {
+                pos.y = newGround + eyeOffset;
+            }
+        }
+
+        function hasLineOfSight(x1, y1, z1, x2, y2, z2) {
+            // 시작점 또는 끝점이 연막 안에 있으면 인식/시야 완전 차단
+            if (isPointInSmoke(x1, y1, z1) || isPointInSmoke(x2, y2, z2)) return false;
+
+            const steps = 24;
+            for (let i = 1; i < steps; i++) {
+                const t = i / steps;
+                const px = x1 + (x2 - x1) * t;
+                const py = y1 + (y2 - y1) * t;
+                const pz = z1 + (z2 - z1) * t;
+                if (isPointInSmoke(px, py, pz)) return false;
+                for (const c of colliders) {
+                    if (px >= c.minX && px <= c.maxX && pz >= c.minZ && pz <= c.maxZ &&
+                        py >= c.bottomY && py <= c.topY) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        function isTargetInVisionCone(obsPos, obsEyeY, obsYaw, targetPos, targetEyeY) {
+            const dx = targetPos.x - obsPos.x;
+            const dz = targetPos.z - obsPos.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist > 48) return false;
+
+            const lookX = -Math.sin(obsYaw);
+            const lookZ = -Math.cos(obsYaw);
+            const dot = (lookX * dx + lookZ * dz) / (dist || 1);
+            if (dot < Math.cos((48 * Math.PI) / 180)) return false;
+
+            return hasLineOfSight(obsPos.x, obsEyeY, obsPos.z, targetPos.x, targetEyeY, targetPos.z);
+        }
+
+        // ==========================================
+        // 12. 사격, 근접 블레이드 베기, +100 코인 & 에이스(ACE)
+        // ==========================================
+        const raycaster = new THREE.Raycaster();
+
+        function applyDamage(attacker, target, amount, isHead) {
+            if (!target.alive) return;
+            let rem = amount;
+            if (target.shield > 0) {
+                const absorbed = Math.min(target.shield, rem);
+                target.shield -= absorbed;
+                rem -= absorbed;
+            }
+            target.hp -= rem;
+
+            if (target.isPlayer) {
+                state.hp = Math.max(0, target.hp);
+                state.shield = target.shield;
+                updateHUD();
+            }
+
+            if (target.hp <= 0) {
+                target.hp = 0;
+                target.alive = false;
+                attacker.kills = (attacker.kills || 0) + 1;
+
+                const isRespawnMode = (state.gameType === 'DM' || state.gameType === 'TDM');
+
+                if (target.isPlayer) {
+                    state.playerAlive = false;
+                    setADS(false);
+                    if (!isRespawnMode) enterSpectatorMode();
+                } else if (target.mesh) {
+                    target.mesh.visible = false;
+                }
+
+                attacker.credits += 100;
+                if (attacker.isPlayer) {
+                    state.credits += 100;
+                    state.playerKills++;
+                    if (!target.isDummy) {
+                        state.lobbyGold += 1;
+                        saveLobbyGold(state.lobbyGold);
+                        updateLobbyGoldUI();
+                    }
+                    state.roundPlayerTags++;
+                    state.ultPoints = Math.min(state.ultMax, state.ultPoints + 1);
+                    updateHUD();
+                }
+
+                addTagLog(attacker.name, target.name, isHead, attacker.isPlayer);
+
+                if (target.isDummy) {
+                    document.getElementById('score-ally').textContent = state.playerKills;
+                    setTimeout(() => respawnEntity(target), 1500);
+                } else if (isRespawnMode) {
+                    if (state.gameType === 'DM') {
+                        const topKills = Math.max(...entities.map(e => e.kills || 0));
+                        document.getElementById('score-ally').textContent = state.playerKills;
+                        document.getElementById('score-enemy').textContent = topKills;
+                        if (state.playerKills >= state.winTarget || topKills >= state.winTarget) {
+                            finishMatch(state.playerKills >= state.winTarget);
+                            return;
+                        }
+                    } else {
+                        if (attacker.isAlly) state.allyScore++;
+                        else state.enemyScore++;
+                        document.getElementById('score-ally').textContent = state.allyScore;
+                        document.getElementById('score-enemy').textContent = state.enemyScore;
+                        if (state.allyScore >= state.winTarget || state.enemyScore >= state.winTarget) {
+                            finishMatch(state.allyScore >= state.winTarget);
+                            return;
+                        }
+                    }
+                    setTimeout(() => respawnEntity(target), 1500);
+                } else {
+                    checkRoundEnd();
+                }
+            }
+        }
+
+        function respawnEntity(ent) {
+            if (state.roundPhase === 'MATCH_OVER') return;
+            if (ent.isDummy) {
+                ent.alive = true;
+                ent.hp = ent.maxHp || 100;
+                ent.shield = ent.maxShield || 0;
+                ent.pos.copy(ent.spawnPos);
+                if (ent.mesh) {
+                    ent.mesh.visible = true;
+                    ent.mesh.position.copy(ent.spawnPos);
+                }
+                return;
+            }
+            ent.alive = true;
+            ent.hp = 100;
+            ent.shield = state.gameType === 'DM' ? 50 : 25;
+            const rx = (Math.random() - 0.5) * 90;
+            const rz = state.gameType === 'DM'
+                ? (Math.random() - 0.5) * 90
+                : (ent.isAlly ? 45 + Math.random() * 14 : -45 - Math.random() * 14);
+            if (ent.isPlayer) {
+                state.playerAlive = true;
+                state.hp = 100;
+                state.shield = ent.shield;
+                if (state.primaryWeapon) state.ammoPrimary = state.primaryWeapon.mag;
+                state.ammoSidearm = state.sidearmWeapon.mag;
+                state.pos.set(rx, 1.7, rz);
+                state.velY = 0;
+                camera.position.copy(state.pos);
+                viewmodelHolder.visible = true;
+                updateHUD();
+            } else {
+                ent.pos.set(rx, 0, rz);
+                ent.velY = 0;
+                if (ent.mesh) {
+                    ent.mesh.visible = true;
+                    ent.mesh.position.copy(ent.pos);
+                }
+            }
+        }
+
+        function finishMatch(isMatchWin) {
+            state.roundPhase = 'MATCH_OVER';
+            document.getElementById('center-announcement').classList.add('hidden');
+            document.getElementById('spectator-banner').classList.add('hidden');
+            if (document.pointerLockElement) document.exitPointerLock();
+
+            const prevPts = state.rankPoints;
+            const prevTier = getRankTier(prevPts);
+            const newPts = isMatchWin ? prevPts + 100 : Math.max(0, prevPts - 100);
+            const newTier = getRankTier(newPts);
+            state.rankPoints = newPts;
+            saveRankPoints(newPts);
+            if (isMatchWin) {
+                state.lobbyGold += 10;
+                saveLobbyGold(state.lobbyGold);
+                updateLobbyGoldUI();
+            }
+
+            document.getElementById('match-over-rank-dot').style.backgroundColor = newTier.color;
+            const tierEl = document.getElementById('match-over-rank-tier');
+            tierEl.textContent = newTier.name;
+            tierEl.style.color = newTier.color;
+
+            const deltaEl = document.getElementById('match-over-rank-delta');
+            if (isMatchWin) {
+                deltaEl.textContent = '+100 LP';
+                deltaEl.className = 'text-lg font-black text-[#00f5d4]';
+            } else {
+                deltaEl.textContent = prevPts === 0 ? '0 LP (하락 방어)' : '-100 LP';
+                deltaEl.className = 'text-lg font-black text-rose-400';
+            }
+            document.getElementById('match-over-rank-total').textContent = `총 ${newPts} LP`;
+
+            const changeBanner = document.getElementById('rank-tier-change-banner');
+            if (newTier.min > prevTier.min) {
+                changeBanner.textContent = `★ 승급! [${newTier.name}] 달성! ★`;
+                changeBanner.className = 'mb-3 py-1.5 px-4 rounded font-black text-base tracking-wider bg-amber-400 text-slate-950 animate-pulse';
+                changeBanner.classList.remove('hidden');
+                sfx.playAceFanfare();
+            } else if (newTier.min < prevTier.min) {
+                changeBanner.textContent = `강등 [${newTier.name}]`;
+                changeBanner.className = 'mb-3 py-1.5 px-4 rounded font-black text-base tracking-wider bg-rose-900/90 text-rose-200 border border-rose-500';
+                changeBanner.classList.remove('hidden');
+            } else {
+                changeBanner.classList.add('hidden');
+            }
+
+            if (state.gameType === 'DM') {
+                const topKills = Math.max(...entities.map(e => e.kills || 0));
+                document.getElementById('match-over-score').textContent = `내 킬 ${state.playerKills} / 최고 기록 ${topKills}`;
+            } else {
+                document.getElementById('match-over-score').textContent = `최종 전적  ${state.allyScore} : ${state.enemyScore}`;
+            }
+
+            const overScreen = document.getElementById('match-over-screen');
+            const vicBox = document.getElementById('victory-banner-box');
+            const defBox = document.getElementById('defeat-banner-box');
+            if (isMatchWin) {
+                vicBox.classList.remove('hidden');
+                defBox.classList.add('hidden');
+            } else {
+                defBox.classList.remove('hidden');
+                vicBox.classList.add('hidden');
+            }
+            overScreen.classList.remove('hidden');
+        }
+
+        function spawnTracer(start, end, color = 0x00f5d4) {
+            const geo = new THREE.BufferGeometry().setFromPoints([start, end]);
+            const mat = new THREE.LineBasicMaterial({ color });
+            const line = new THREE.Line(geo, mat);
+            scene.add(line);
+            setTimeout(() => { scene.remove(line); geo.dispose(); mat.dispose(); }, 65);
+        }
+
+        function firePlayerWeapon() {
+            if (!state.playerAlive || state.shopOpen || state.isReloading) return;
+            if (state.roundPhase !== 'COMBAT' && state.roundPhase !== 'BUY') return;
+
+            const wep = getCurrentPlayerWeapon();
+            const now = performance.now() / 1000;
+            const rate = state.buffTimers.speed > 0 ? wep.fireRate * 0.72 : wep.fireRate;
+            if (now - state.lastFireTime < rate) return;
+
+            if (state.activeSlot === 3) {
+                state.lastFireTime = now;
+                sfx.playBladeSlash();
+                // 3단계 리얼 베기 애니메이션 트리거 (좌->우 / 우->좌 번갈아 베기)
+                bladeSwing.active = true;
+                bladeSwing.progress = 0;
+                bladeSwing.comboDir = -bladeSwing.comboDir;
+
+                if (state.roundPhase === 'COMBAT') {
+                    const forward = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
+                    entities.forEach(e => {
+                        if (!e.isAlly && e.alive) {
+                            const toE = new THREE.Vector3(e.pos.x - state.pos.x, 0, e.pos.z - state.pos.z);
+                            if (toE.length() <= 3.6 && toE.normalize().dot(forward) > 0.45) {
+                                sfx.playHit(true);
+                                triggerHitmarker(true);
+                                applyDamage(entities[0], e, wep.dmg, true);
+                            }
+                        }
+                    });
+                }
+                return;
+            }
+
+            const curAmmo = state.activeSlot === 1 ? state.ammoPrimary : state.ammoSidearm;
+            if (curAmmo <= 0) {
+                reloadPlayerWeapon();
+                return;
+            }
+
+            state.lastFireTime = now;
+            if (state.activeSlot === 1) state.ammoPrimary--;
+            else state.ammoSidearm--;
+            updateHUD();
+
+            sfx.playBlaster(wep.pitch, wep.id);
+            muzzleFlash.material.opacity = 1;
+            setTimeout(() => { muzzleFlash.material.opacity = 0; }, 45);
+
+            state.pitch = Math.min(1.45, state.pitch + 0.011);
+            camera.rotation.x = state.pitch;
+
+            raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+            const targetMeshes = [];
+            entities.forEach(e => {
+                if (!e.isPlayer && !e.isAlly && e.alive && e.mesh) {
+                    e.mesh.children.forEach(c => {
+                        if (c.userData && c.userData.isEntityPart) targetMeshes.push(c);
+                    });
+                }
+            });
+
+            const startPt = new THREE.Vector3();
+            viewmodelHolder.getWorldPosition(startPt);
+
+            const hits = raycaster.intersectObjects([...targetMeshes, ...mapMeshes], false);
+            if (hits.length > 0) {
+                const firstHit = hits[0];
+                spawnTracer(startPt, firstHit.point, state.activeSlot === 1 ? 0xf43f5e : 0x00f5d4);
+
+                if (firstHit.object.userData && firstHit.object.userData.isEntityPart) {
+                    const victim = entities.find(e => e.id === firstHit.object.userData.ownerId);
+                    if (victim && victim.alive && state.roundPhase === 'COMBAT') {
+                        const isHead = firstHit.object.userData.part === 'head';
+                        const dmg = isHead ? wep.headDmg : wep.dmg;
+                        sfx.playHit(isHead);
+                        triggerHitmarker(isHead);
+                        applyDamage(entities[0], victim, dmg, isHead);
+                    }
+                }
+            } else {
+                const farPt = new THREE.Vector3();
+                raycaster.ray.at(95, farPt);
+                spawnTracer(startPt, farPt, state.activeSlot === 1 ? 0xf43f5e : 0x00f5d4);
+            }
+
+            const remAmmo = state.activeSlot === 1 ? state.ammoPrimary : state.ammoSidearm;
+            if (remAmmo === 0) reloadPlayerWeapon();
+        }
+
+        function reloadPlayerWeapon() {
+            if (state.activeSlot === 3 || state.isReloading) return;
+            const wep = getCurrentPlayerWeapon();
+            const cur = state.activeSlot === 1 ? state.ammoPrimary : state.ammoSidearm;
+            if (cur === wep.mag) return;
+
+            state.isReloading = true;
+            sfx.playReload();
+            viewmodelHolder.rotation.x = -0.55;
+            setTimeout(() => {
+                if (state.activeSlot === 1) state.ammoPrimary = wep.mag;
+                else state.ammoSidearm = wep.mag;
+                state.isReloading = false;
+                viewmodelHolder.rotation.x = 0;
+                updateHUD();
+            }, 850);
+        }
+
+        function triggerHitmarker(isHead) {
+            const hm = document.getElementById('hitmarker');
+            hm.querySelectorAll('div').forEach(d => d.style.backgroundColor = isHead ? '#fbbf24' : '#ffffff');
+            hm.classList.remove('hitmarker-active');
+            void hm.offsetWidth;
+            hm.classList.add('hitmarker-active');
+        }
+
+        function setADS(active) {
+            if (state.activeSlot === 3) active = false;
+            state.isADS = active;
+            const wep = getCurrentPlayerWeapon();
+            const scope = document.getElementById('sniper-scope');
+            const ch = document.getElementById('crosshair');
+            if (active && wep.id === 'OPERATOR') {
+                scope.classList.remove('hidden');
+                ch.classList.add('hidden');
+                viewmodelHolder.visible = false;
+            } else {
+                scope.classList.add('hidden');
+                ch.classList.remove('hidden');
+                viewmodelHolder.visible = state.playerAlive;
+            }
+        }
+
+        // ==========================================
+        // 13. 아군 시점 관전 시스템
+        // ==========================================
+        function enterSpectatorMode() {
+            const aliveAllies = entities.filter(e => e.isAlly && !e.isPlayer && e.alive);
+            if (aliveAllies.length === 0) return;
+            state.spectateIndex = 0;
+            viewmodelHolder.visible = false;
+            document.getElementById('spectator-banner').classList.remove('hidden');
+            updateSpectatorHUD();
+        }
+
+        function cycleSpectatorTarget(dir = 1) {
+            const aliveAllies = entities.filter(e => e.isAlly && !e.isPlayer && e.alive);
+            if (aliveAllies.length === 0) return;
+            state.spectateIndex = (state.spectateIndex + dir + aliveAllies.length) % aliveAllies.length;
+            updateSpectatorHUD();
+        }
+
+        function updateSpectatorHUD() {
+            const aliveAllies = entities.filter(e => e.isAlly && !e.isPlayer && e.alive);
+            if (aliveAllies.length === 0) {
+                document.getElementById('spectator-banner').classList.add('hidden');
+                return;
+            }
+            if (state.spectateIndex >= aliveAllies.length) state.spectateIndex = 0;
+            const target = aliveAllies[state.spectateIndex];
+            document.getElementById('spectator-target-name').textContent = `${target.name} [${target.agentId}]`;
+            document.getElementById('spectator-hp').textContent = Math.max(0, Math.round(target.hp));
+            document.getElementById('spectator-shield').textContent = Math.max(0, Math.round(target.shield));
+        }
+
+        // ==========================================
+        // 14. 라운드 진행 (10초 준비 시간, 15승 선취 & 랭크 +100 / -100 반영)
+        // ==========================================
+        function startNewRound() {
+            const isInstant = (state.gameType === 'DM' || state.gameType === 'TDM' || state.gameType === 'TRAINING');
+            state.roundPhase = isInstant ? 'COMBAT' : 'BUY';
+            state.phaseTimer = isInstant ? 0 : 10.0;
+            state.roundPlayerTags = 0;
+            state.buffTimers.recon = 0;
+            state.buffTimers.speed = 0;
+            state.buffTimers.slowEnemies = 0;
+
+            allyBarrier.visible = !isInstant;
+            enemyBarrier.visible = !isInstant;
+            document.getElementById('buy-phase-banner').classList.toggle('hidden', isInstant);
+            document.getElementById('center-announcement').classList.add('hidden');
+            document.getElementById('ace-banner').classList.add('hidden');
+            document.getElementById('spectator-banner').classList.add('hidden');
+            if (isInstant) {
+                document.getElementById('phase-label').textContent =
+                    state.gameType === 'TRAINING' ? '훈련장' : (state.gameType === 'DM' ? '데스매치' : '팀 데스매치');
+                document.getElementById('phase-timer').textContent = state.gameType === 'TRAINING' ? '연습 중' : '교전!';
+            }
+
+            let allyIdx = 0;
+            let enemyIdx = 0;
+            entities.forEach(ent => {
+                if (ent.isDummy) {
+                    ent.alive = true;
+                    ent.hp = ent.maxHp || 100;
+                    ent.shield = ent.maxShield || 0;
+                    ent.pos.copy(ent.spawnPos);
+                    if (ent.mesh) { ent.mesh.visible = true; ent.mesh.position.copy(ent.spawnPos); }
+                    return;
+                }
+                ent.alive = true;
+                ent.hp = 100;
+                if (ent.isPlayer) {
+                    state.playerAlive = true;
+                    state.hp = 100;
+                    if (state.primaryWeapon) state.ammoPrimary = state.primaryWeapon.mag;
+                    state.ammoSidearm = state.sidearmWeapon.mag;
+                    state.isReloading = false;
+                    state.pos.set(0, 1.7, 56);
+                    state.velY = 0;
+                    state.yaw = 0;
+                    state.pitch = 0;
+                    camera.position.copy(state.pos);
+                    camera.rotation.set(0, 0, 0);
+                    viewmodelHolder.visible = true;
+                } else if (ent.isAlly) {
+                    allyIdx++;
+                    ent.pos.set(-22 + allyIdx * 9, 0, 56);
+                    ent.velY = 0;
+                    ent.yaw = 0;
+                    ent.mesh.visible = true;
+                    ent.mesh.position.copy(ent.pos);
+                    if (state.gameType !== 'SNIPER' && state.gameType !== 'KNIFE') aiAutoBuy(ent);
+                } else {
+                    const offset = (enemyIdx - (state.enemyCount - 1) / 2) * 9;
+                    enemyIdx++;
+                    ent.pos.set(offset, 0, -56);
+                    ent.velY = 0;
+                    ent.yaw = Math.PI;
+                    ent.mesh.visible = true;
+                    ent.mesh.position.copy(ent.pos);
+                    if (state.gameType !== 'SNIPER' && state.gameType !== 'KNIFE') aiAutoBuy(ent);
+                }
+            });
+
+            updateHUD();
+        }
+
+        function aiAutoBuy(bot) {
+            if (bot.credits >= 200 && bot.shield < 50) { bot.credits -= 200; bot.shield = 50; }
+            else if (bot.credits >= 100 && bot.shield < 25) { bot.credits -= 100; bot.shield = 25; }
+
+            if (bot.credits >= 300 && bot.weapon.cost < 300) {
+                bot.credits -= 300;
+                bot.weapon = Math.random() > 0.5 ? PRIMARY_WEAPONS[2] : PRIMARY_WEAPONS[3];
+            } else if (bot.credits >= 150 && bot.weapon.cost < 150) {
+                bot.credits -= 150;
+                bot.weapon = PRIMARY_WEAPONS[1];
+            }
+        }
+
+        function checkRoundEnd() {
+            if (state.roundPhase !== 'COMBAT') return;
+            const alliesAlive = entities.filter(e => e.isAlly && e.alive).length;
+            const enemiesAlive = entities.filter(e => !e.isAlly && e.alive).length;
+
+            if (enemiesAlive === 0 || alliesAlive === 0) {
+                state.roundPhase = 'ROUND_END';
+                toggleShop(false);
+                document.getElementById('spectator-banner').classList.add('hidden');
+
+                const allyWon = enemiesAlive === 0;
+                if (allyWon) state.allyScore++;
+                else state.enemyScore++;
+
+                document.getElementById('score-ally').textContent = state.allyScore;
+                document.getElementById('score-enemy').textContent = state.enemyScore;
+
+                const ann = document.getElementById('center-announcement');
+                const aceEl = document.getElementById('ace-banner');
+                const titleEl = document.getElementById('round-result-title');
+                const subEl = document.getElementById('round-result-sub');
+
+                ann.classList.remove('hidden');
+
+                if (allyWon && state.enemyCount >= 1 && state.roundPlayerTags === state.enemyCount) {
+                    aceEl.classList.remove('hidden');
+                    sfx.playAceFanfare();
+                } else {
+                    aceEl.classList.add('hidden');
+                }
+
+                if (allyWon) {
+                    titleEl.textContent = '라운드 승리!';
+                    titleEl.className = 'text-3xl font-black text-[#00f5d4]';
+                    subEl.textContent = state.roundPlayerTags === state.enemyCount
+                        ? '단독으로 상대 팀 전원 제압 완료! (에이스!)'
+                        : '상대 팀 전원 태그 아웃 완료';
+                } else {
+                    titleEl.textContent = '라운드 패배';
+                    titleEl.className = 'text-3xl font-black text-rose-500';
+                    subEl.textContent = '아군 팀이 전원 아웃되었습니다';
+                }
+
+                if (state.allyScore >= state.winTarget || state.enemyScore >= state.winTarget) {
+                    setTimeout(() => {
+                        finishMatch(state.allyScore >= state.winTarget);
+                    }, 2600);
+                } else {
+                    setTimeout(() => { startNewRound(); }, 2800);
+                }
+            }
+        }
+
+        // ==========================================
+        // 15. 자아(자율 판단) AI 업데이트
+        // ==========================================
+        const RADIO_CALLOUTS_SPOTTED = ['전방에 상대 포착!', '타겟 발견, 교전 개시!', '적 움직임 확인!', '지원 요청, 상대 접근 중!'];
+        const RADIO_CALLOUTS_SKILL = ['전술 스킬 가동!', '방어 태세 전환!', '측면 돌파 시도 중!'];
+
+        function updateAI(dt) {
+            if (state.roundPhase !== 'COMBAT') return;
+
+            entities.forEach(bot => {
+                if (bot.isPlayer || bot.isDummy || !bot.alive) return;
+
+                const feetY = bot.pos.y;
+                const groundY = getGroundHeightAt(bot.pos.x, bot.pos.z, feetY);
+                if (bot.pos.y > groundY || bot.velY > 0) {
+                    bot.velY -= 22 * dt;
+                    bot.pos.y += bot.velY * dt;
+                    if (bot.pos.y <= groundY) {
+                        bot.pos.y = groundY;
+                        bot.velY = 0;
+                    }
+                }
+
+                let nearest = null;
+                let bestDist = Infinity;
+                entities.forEach(other => {
+                    const isEnemy = state.gameType === 'DM' ? (other.id !== bot.id) : (other.isAlly !== bot.isAlly);
+                    if (other.alive && isEnemy) {
+                        const d = bot.pos.distanceTo(other.pos);
+                        if (d < bestDist) { bestDist = d; nearest = other; }
+                    }
+                });
+                if (!nearest) return;
+
+                const targetEyeY = nearest.isPlayer ? nearest.pos.y : nearest.pos.y + 1.5;
+                const targetX = nearest.pos.x;
+                const targetZ = nearest.pos.z;
+                const dx = targetX - bot.pos.x;
+                const dz = targetZ - bot.pos.z;
+                const desiredYaw = Math.atan2(-dx, -dz);
+
+                bot.yaw = desiredYaw;
+                bot.mesh.rotation.y = bot.yaw;
+
+                bot.aiTimer -= dt;
+                if (bot.aiTimer <= 0) {
+                    bot.strafeDir = Math.random() > 0.5 ? 1 : -1;
+                    bot.aiTimer = 1.1 + Math.random() * 1.4;
+                    if (bot.pos.y <= groundY + 0.05 && Math.random() < 0.22) {
+                        bot.velY = 8.0;
+                    }
+                }
+
+                bot.skillCooldown -= dt;
+                if (bot.skillCooldown <= 0 && bestDist < 32) {
+                    bot.skillCooldown = 10 + Math.random() * 5;
+                    const ag = AGENTS[bot.agentId];
+                    const botFwd = new THREE.Vector3(-Math.sin(bot.yaw), 0, -Math.cos(bot.yaw));
+                    if (ag.role === '감시형') {
+                        bot.shield = Math.min(50, bot.shield + 25);
+                        spawn3DSkillVisual('ENERGY_WALL', bot.pos, botFwd, ag.hex, 4.0);
+                        addRadioLog(`${bot.name} (${bot.agentId})`, `방벽 전개 및 보호막 충전!`, bot.isAlly);
+                    } else if (ag.role === '척후형') {
+                        if (bot.isAlly) state.buffTimers.recon = Math.max(state.buffTimers.recon, 3.0);
+                        spawn3DSkillVisual('SONAR_WAVE', bot.pos, botFwd, ag.hex, 1.5);
+                        addRadioLog(`${bot.name} (${bot.agentId})`, `음파 탐지 파동 발사!`, bot.isAlly);
+                    } else {
+                        spawn3DSkillVisual('SMOKE_DOME', bot.pos, botFwd, ag.hex, 4.0, { radius: 3.6, dist: 8 });
+                        const msg = RADIO_CALLOUTS_SKILL[Math.floor(Math.random() * RADIO_CALLOUTS_SKILL.length)];
+                        addRadioLog(`${bot.name} (${bot.agentId})`, msg, bot.isAlly);
+                    }
+                }
+
+                const los = hasLineOfSight(bot.pos.x, bot.pos.y + 1.5, bot.pos.z, targetX, targetEyeY, targetZ);
+                const slowMult = (!bot.isAlly && state.buffTimers.slowEnemies > 0) ? 0.58 : 1.0;
+
+                const diffConfig = {
+                    '하': { speed: 4.2, fireBase: 0.95, fireRand: 0.70, hitChance: 0.22, headChance: 0.05 },
+                    '중': { speed: 5.2, fireBase: 0.65, fireRand: 0.55, hitChance: 0.38, headChance: 0.16 },
+                    '상': { speed: 6.1, fireBase: 0.42, fireRand: 0.35, hitChance: 0.58, headChance: 0.28 }
+                }[state.selectedDifficulty] || { speed: 5.2, fireBase: 0.65, fireRand: 0.55, hitChance: 0.38, headChance: 0.16 };
+
+                const speed = diffConfig.speed * slowMult;
+
+                const forward = new THREE.Vector3(-Math.sin(bot.yaw), 0, -Math.cos(bot.yaw));
+                const right = new THREE.Vector3(Math.cos(bot.yaw), 0, -Math.sin(bot.yaw));
+                const moveVec = new THREE.Vector3();
+
+                if (!los || bestDist > 18) {
+                    moveVec.addScaledVector(forward, speed * dt);
+                    moveVec.addScaledVector(right, bot.strafeDir * speed * 0.45 * dt);
+                } else {
+                    moveVec.addScaledVector(right, bot.strafeDir * speed * 0.8 * dt);
+                    if (bestDist < 9) moveVec.addScaledVector(forward, -speed * 0.5 * dt);
+                }
+
+                const prevX = bot.pos.x;
+                const prevZ = bot.pos.z;
+                moveEntityWithCollision(bot.pos, moveVec, 0, false);
+
+                // 벽에 박아 멈추는 현상 방지 (난이도 '하' 포함 전 난이도 적용)
+                const movedDist = Math.hypot(bot.pos.x - prevX, bot.pos.z - prevZ);
+                if (moveVec.length() > 0.005 && movedDist < speed * dt * 0.3) {
+                    bot.strafeDir = -bot.strafeDir;
+                    const slideVec = right.clone().multiplyScalar(bot.strafeDir * speed * dt);
+                    moveEntityWithCollision(bot.pos, slideVec, 0, false);
+                    if (bot.pos.y <= groundY + 0.05 && Math.random() < 0.35) {
+                        bot.velY = 8.0;
+                    }
+                }
+                bot.mesh.position.copy(bot.pos);
+
+                bot.fireCooldown -= dt;
+                if (los && bestDist < 42 && bot.fireCooldown <= 0) {
+                    bot.fireCooldown = diffConfig.fireBase + Math.random() * diffConfig.fireRand;
+
+                    bot.radioCooldown -= 1;
+                    if (bot.radioCooldown <= 0 && Math.random() < 0.35) {
+                        bot.radioCooldown = 6;
+                        const call = RADIO_CALLOUTS_SPOTTED[Math.floor(Math.random() * RADIO_CALLOUTS_SPOTTED.length)];
+                        addRadioLog(`${bot.name} (${bot.agentId})`, call, bot.isAlly);
+                    }
+
+                    const startPt = bot.pos.clone().add(new THREE.Vector3(0, 1.4, 0));
+                    const endPt = new THREE.Vector3(targetX, targetEyeY - 0.2, targetZ);
+                    spawnTracer(startPt, endPt, bot.isAlly ? 0x38bdf8 : 0xf43f5e);
+
+                    if (Math.random() < diffConfig.hitChance) {
+                        const isHead = Math.random() < diffConfig.headChance;
+                        const dmg = isHead ? Math.round(bot.weapon.dmg * 1.6) : bot.weapon.dmg;
+                        applyDamage(bot, nearest, dmg, isHead);
+                    }
+                }
+            });
+        }
+
+        // ==========================================
+        // 16. 좌측 상단 시야각 전술 미니맵 렌더링 (140x140 좌표계)
+        // ==========================================
+        const mmCanvas = document.getElementById('minimap-canvas');
+        const mmCtx = mmCanvas.getContext('2d');
+
+        function renderMinimap() {
+            const W = mmCanvas.width;
+            const H = mmCanvas.height;
+            mmCtx.fillStyle = '#090f1d';
+            mmCtx.fillRect(0, 0, W, H);
+
+            const toX = (wx) => ((wx + 70) / 140) * W;
+            const toY = (wz) => ((wz + 70) / 140) * H;
+            const scale = W / 140;
+
+            mmCtx.strokeStyle = 'rgba(255,255,255,0.05)';
+            mmCtx.lineWidth = 1;
+            for (let g = -50; g <= 50; g += 25) {
+                mmCtx.beginPath(); mmCtx.moveTo(toX(g), 0); mmCtx.lineTo(toX(g), H); mmCtx.stroke();
+                mmCtx.beginPath(); mmCtx.moveTo(0, toY(g)); mmCtx.lineTo(W, toY(g)); mmCtx.stroke();
+            }
+
+            state.currentMap.blocks.forEach(([x, z, w, d, h, baseY, isClimbable]) => {
+                mmCtx.fillStyle = isClimbable ? '#1e3a5f' : '#334155';
+                mmCtx.fillRect(toX(x - w / 2), toY(z - d / 2), w * scale, d * scale);
+                mmCtx.strokeStyle = isClimbable ? '#00f5d4' : '#64748b';
+                mmCtx.strokeRect(toX(x - w / 2), toY(z - d / 2), w * scale, d * scale);
+            });
+
+            const drawVisionCone = (wx, wz, yaw, rgba) => {
+                const cx = toX(wx);
+                const cy = toY(wz);
+                const canvasAngle = -yaw - Math.PI / 2;
+                const halfFov = (48 * Math.PI) / 180;
+                const radius = 44 * scale;
+
+                const grad = mmCtx.createRadialGradient(cx, cy, 2, cx, cy, radius);
+                grad.addColorStop(0, rgba);
+                grad.addColorStop(1, 'rgba(0,0,0,0)');
+
+                mmCtx.fillStyle = grad;
+                mmCtx.beginPath();
+                mmCtx.moveTo(cx, cy);
+                mmCtx.arc(cx, cy, radius, canvasAngle - halfFov, canvasAngle + halfFov);
+                mmCtx.closePath();
+                mmCtx.fill();
+            };
+
+            entities.forEach(e => {
+                if (!e.alive || !e.isAlly) return;
+                const yaw = e.isPlayer ? state.yaw : e.yaw;
+                drawVisionCone(e.pos.x, e.pos.z, yaw, e.isPlayer ? 'rgba(0, 245, 212, 0.36)' : 'rgba(56, 189, 248, 0.28)');
+            });
+
+            entities.forEach(enemy => {
+                if (!enemy.alive || enemy.isAlly) return;
+                let spotted = state.buffTimers.recon > 0;
+                if (!spotted) {
+                    for (const ally of entities) {
+                        if (!ally.alive || !ally.isAlly) continue;
+                        const allyYaw = ally.isPlayer ? state.yaw : ally.yaw;
+                        const allyEyeY = ally.isPlayer ? ally.pos.y : ally.pos.y + 1.5;
+                        if (isTargetInVisionCone(ally.pos, allyEyeY, allyYaw, enemy.pos, enemy.pos.y + 1.5)) {
+                            spotted = true;
+                            break;
+                        }
+                    }
+                }
+                if (spotted) {
+                    const ex = toX(enemy.pos.x);
+                    const ey = toY(enemy.pos.z);
+                    mmCtx.fillStyle = '#f43f5e';
+                    mmCtx.beginPath();
+                    mmCtx.arc(ex, ey, 4.5, 0, Math.PI * 2);
+                    mmCtx.fill();
+                    mmCtx.strokeStyle = '#ffffff';
+                    mmCtx.lineWidth = 1.2;
+                    mmCtx.stroke();
+                }
+            });
+
+            entities.forEach(e => {
+                if (!e.alive || !e.isAlly) return;
+                const px = toX(e.pos.x);
+                const py = toY(e.pos.z);
+                mmCtx.fillStyle = e.isPlayer ? '#00f5d4' : '#38bdf8';
+                mmCtx.beginPath();
+                mmCtx.arc(px, py, e.isPlayer ? 4.8 : 4.0, 0, Math.PI * 2);
+                mmCtx.fill();
+                mmCtx.strokeStyle = '#0f172a';
+                mmCtx.lineWidth = 1.5;
+                mmCtx.stroke();
+            });
+        }
+
+        // ==========================================
+        // 17. HUD 동기화 & 360도 카메라 입력 처리
+        // ==========================================
+        function updateHUD() {
+            document.getElementById('hud-hp').textContent = Math.max(0, Math.round(state.hp));
+            document.getElementById('hud-shield').textContent = Math.max(0, Math.round(state.shield));
+            document.getElementById('hud-credits').textContent = state.credits;
+
+            const wep = getCurrentPlayerWeapon();
+            document.getElementById('hud-weapon-name').textContent = wep.name;
+            if (state.activeSlot === 3) {
+                document.getElementById('hud-ammo').textContent = '∞';
+                document.getElementById('hud-mag-wrap').classList.add('hidden');
+            } else {
+                document.getElementById('hud-mag-wrap').classList.remove('hidden');
+                const cur = state.activeSlot === 1 ? state.ammoPrimary : state.ammoSidearm;
+                document.getElementById('hud-ammo').textContent = cur;
+                document.getElementById('hud-mag').textContent = wep.mag;
+            }
+
+            [1, 2, 3].forEach(s => {
+                const el = document.getElementById(`wslot-${s}`);
+                if (s === state.activeSlot) {
+                    el.className = 'px-2 py-0.5 rounded bg-[#00f5d4] text-slate-950 font-black';
+                } else {
+                    el.className = 'px-2 py-0.5 rounded bg-slate-800 text-slate-400';
+                }
+            });
+
+            const ag = AGENTS[state.selectedAgent];
+            document.getElementById('hud-agent-title').textContent = `${ag.id} // 보유 스킬`;
+            ['C', 'Q', 'E'].forEach(k => {
+                document.getElementById(`skill-name-${k}`).textContent = ag.skills[k].name;
+                const cd = state.skillCooldowns[k];
+                const cdEl = document.getElementById(`skill-cd-${k}`);
+                if (cd > 0) {
+                    cdEl.textContent = `${Math.ceil(cd)}초`;
+                    cdEl.className = 'text-[10px] font-extrabold text-slate-400';
+                } else {
+                    cdEl.textContent = '사용 가능';
+                    cdEl.className = 'text-[10px] font-extrabold text-[#00f5d4]';
+                }
+            });
+            document.getElementById('skill-name-X').textContent = ag.skills.X.name;
+            const ultEl = document.getElementById('skill-cd-X');
+            if (state.ultPoints >= state.ultMax) {
+                ultEl.textContent = '궁극기 준비!';
+                ultEl.className = 'text-[10px] font-black text-rose-400 animate-pulse';
+            } else {
+                ultEl.textContent = `${state.ultPoints}/${state.ultMax} 충전`;
+                ultEl.className = 'text-[10px] font-extrabold text-amber-400';
+            }
+        }
+
+        function rotateCamera(dx, dy) {
+            const sens = state.isADS ? 0.0012 : 0.0023;
+            state.yaw -= dx * sens;
+            state.pitch -= dy * sens;
+            const maxPitch = (85 * Math.PI) / 180;
+            state.pitch = Math.max(-maxPitch, Math.min(maxPitch, state.pitch));
+            camera.rotation.y = state.yaw;
+            camera.rotation.x = state.pitch;
+        }
+
+        document.addEventListener('mousemove', (e) => {
+            if (state.roundPhase === 'LOBBY' || state.roundPhase === 'MATCH_OVER' || state.shopOpen) return;
+            if (document.pointerLockElement === canvas) {
+                rotateCamera(e.movementX || 0, e.movementY || 0);
+            } else {
+                const dx = (e.movementX !== undefined && e.movementX !== 0) ? e.movementX : (state.lastMouseX ? e.clientX - state.lastMouseX : 0);
+                const dy = (e.movementY !== undefined && e.movementY !== 0) ? e.movementY : (state.lastMouseY ? e.clientY - state.lastMouseY : 0);
+                if (Math.abs(dx) < 200 && Math.abs(dy) < 200) {
+                    const mult = state.isDragging ? 1.35 : 1.0;
+                    rotateCamera(dx * mult, dy * mult);
+                }
+            }
+            state.lastMouseX = e.clientX;
+            state.lastMouseY = e.clientY;
+        });
+
+        function safeRequestPointerLock() {
+            if (!canvas || !canvas.requestPointerLock) return;
+            try {
+                const res = canvas.requestPointerLock();
+                if (res && typeof res.catch === 'function') {
+                    res.catch(() => {});
+                }
+            } catch (e) {}
+        }
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (state.roundPhase === 'LOBBY' || state.roundPhase === 'MATCH_OVER' || state.shopOpen) return;
+            sfx.init();
+            state.isDragging = true;
+            state.lastMouseX = e.clientX;
+            state.lastMouseY = e.clientY;
+
+            if (!state.playerAlive) {
+                cycleSpectatorTarget(e.button === 2 ? -1 : 1);
+                return;
+            }
+
+            if (document.pointerLockElement !== canvas) {
+                safeRequestPointerLock();
+            }
+
+            if (e.button === 0) {
+                firePlayerWeapon();
+            } else if (e.button === 2) {
+                setADS(!state.isADS);
+            }
+        });
+
+        window.addEventListener('mouseup', () => { state.isDragging = false; });
+
+        window.addEventListener('wheel', (e) => {
+            if (state.roundPhase === 'LOBBY' || state.shopOpen || !state.playerAlive) return;
+            const slots = state.primaryWeapon ? [1, 2, 3] : [2, 3];
+            const idx = slots.indexOf(state.activeSlot);
+            const nextIdx = (idx + (e.deltaY > 0 ? 1 : -1) + slots.length) % slots.length;
+            switchWeaponSlot(slots[nextIdx]);
+        });
+
+        window.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            if (state.roundPhase === 'LOBBY' || state.roundPhase === 'MATCH_OVER') return;
+
+            if (e.code === 'KeyB') {
+                toggleShop();
+            } else if (e.code === 'KeyP' && state.gameType === 'TRAINING') {
+                toggleTrainingAgentModal();
+            } else if (e.code === 'Tab') {
+                e.preventDefault();
+                if (!state.playerAlive) cycleSpectatorTarget(1);
+            } else if (!state.playerAlive) {
+                if (e.code === 'ArrowRight') cycleSpectatorTarget(1);
+                if (e.code === 'ArrowLeft') cycleSpectatorTarget(-1);
+            } else if (!state.shopOpen) {
+                if (e.code === 'Digit1') switchWeaponSlot(1);
+                if (e.code === 'Digit2') switchWeaponSlot(2);
+                if (e.code === 'Digit3') switchWeaponSlot(3);
+                if (e.code === 'KeyR') reloadPlayerWeapon();
+                if (e.code === 'KeyC') activateSkill('C');
+                if (e.code === 'KeyQ') activateSkill('Q');
+                if (e.code === 'KeyE') activateSkill('E');
+                if (e.code === 'KeyX') activateSkill('X');
+                if (e.code === 'Space' && state.onGround) {
+                    state.velY = 8.4;
+                    state.onGround = false;
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+        document.getElementById('btn-deploy').addEventListener('click', () => {
+            if (state.gameType === 'TRAINING') {
+                state.selectedSpecialMode = '일반전';
+                state.gameType = 'TACTICAL';
+                state.winTarget = 15;
+                state.selectedMode = state.selectedTeamSize;
+            }
+            sfx.init();
+            document.getElementById('lobby-screen').classList.add('hidden');
+            document.getElementById('hud-minimap-wrap').classList.remove('hidden');
+            document.getElementById('hud-topbar').classList.remove('hidden');
+            document.getElementById('hud-right-feed').classList.remove('hidden');
+            document.getElementById('hud-bottom').classList.remove('hidden');
+            document.getElementById('hud-mode-label').textContent = state.selectedMode;
+            const winRuleEl = document.getElementById('hud-win-rule');
+            if (winRuleEl) {
+                winRuleEl.textContent = (state.gameType === 'DM' || state.gameType === 'TDM')
+                    ? `${state.winTarget}킬 선취`
+                    : `${state.winTarget}승 선취`;
+            }
+
+            state.playerKills = 0;
+            state.allyScore = 0;
+            state.enemyScore = 0;
+            document.getElementById('score-ally').textContent = '0';
+            document.getElementById('score-enemy').textContent = '0';
+
+            if (state.gameType === 'SNIPER') {
+                state.primaryWeapon = PRIMARY_WEAPONS[4];
+                state.ammoPrimary = PRIMARY_WEAPONS[4].mag;
+            } else if (state.gameType === 'DM' || state.gameType === 'TDM') {
+                state.primaryWeapon = PRIMARY_WEAPONS[2];
+                state.ammoPrimary = PRIMARY_WEAPONS[2].mag;
+            } else {
+                state.primaryWeapon = PRIMARY_WEAPONS[0];
+                state.ammoPrimary = PRIMARY_WEAPONS[0].mag;
+            }
+
+            applyPlayerSkinTheme(state.selectedAgent);
+            buildRandomMap();
+            spawnTeamsForMatch();
+            switchWeaponSlot(state.gameType === 'KNIFE' ? 3 : 1);
+            startNewRound();
+
+            safeRequestPointerLock();
+        });
+
+        document.getElementById('btn-training').addEventListener('click', () => {
+            state.gameType = 'TRAINING';
+            state.allyCount = 1;
+            state.enemyCount = 8;
+            state.winTarget = 999;
+            state.selectedMode = '훈련장';
+
+            sfx.init();
+            document.getElementById('lobby-screen').classList.add('hidden');
+            document.getElementById('hud-minimap-wrap').classList.remove('hidden');
+            document.getElementById('hud-topbar').classList.remove('hidden');
+            document.getElementById('hud-right-feed').classList.remove('hidden');
+            document.getElementById('hud-bottom').classList.remove('hidden');
+            document.getElementById('hud-mode-label').textContent = '훈련장';
+            const swapBtn = document.getElementById('btn-training-agent-swap');
+            if (swapBtn) swapBtn.classList.remove('hidden');
+            const winRuleEl = document.getElementById('hud-win-rule');
+            if (winRuleEl) winRuleEl.textContent = '무료 무기 [B] • 요원 변경 [P] • 더미 1.5초 부활';
+
+            state.playerKills = 0;
+            state.allyScore = 0;
+            state.enemyScore = 0;
+            state.ultPoints = state.ultMax;
+            state.primaryWeapon = PRIMARY_WEAPONS[2];
+            state.ammoPrimary = PRIMARY_WEAPONS[2].mag;
+
+            applyPlayerSkinTheme(state.selectedAgent);
+            buildRandomMap();
+            spawnTeamsForMatch();
+            switchWeaponSlot(1);
+            startNewRound();
+
+            safeRequestPointerLock();
+        });
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ==========================================
+        // 18. 메인 실시간 시뮬레이션 루프
+        // ==========================================
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            if (state.roundPhase === 'BUY' || state.roundPhase === 'COMBAT') {
+                ['C', 'Q', 'E'].forEach(k => {
+                    if (state.skillCooldowns[k] > 0) {
+                        state.skillCooldowns[k] = Math.max(0, state.skillCooldowns[k] - dt);
+                    }
+                });
+                if (state.buffTimers.speed > 0) state.buffTimers.speed = Math.max(0, state.buffTimers.speed - dt);
+                if (state.buffTimers.recon > 0) state.buffTimers.recon = Math.max(0, state.buffTimers.recon - dt);
+                if (state.buffTimers.slowEnemies > 0) state.buffTimers.slowEnemies = Math.max(0, state.buffTimers.slowEnemies - dt);
+                updateHUD();
+
+                if (state.roundPhase === 'BUY') {
+                    state.phaseTimer -= dt;
+                    document.getElementById('phase-label').textContent = '준비 시간';
+                    document.getElementById('phase-timer').textContent = `${Math.max(0, Math.ceil(state.phaseTimer))}초`;
+                    if (state.phaseTimer <= 0) {
+                        state.roundPhase = 'COMBAT';
+                        allyBarrier.visible = false;
+                        enemyBarrier.visible = false;
+                        document.getElementById('buy-phase-banner').classList.add('hidden');
+                        document.getElementById('phase-label').textContent = '전투 진행 중';
+                        document.getElementById('phase-timer').textContent = '교전!';
+                        toggleShop(false);
+                        addRadioLog('전술 통제실', '방어 장벽 해제! 전투를 시작합니다.', true);
+                    }
+                }
+
+                if (state.playerAlive) {
+                    if (!state.shopOpen) {
+                        const turnSpd = 2.1 * dt;
+                        if (keys['ArrowLeft']) rotateCamera(-turnSpd * 420, 0);
+                        if (keys['ArrowRight']) rotateCamera(turnSpd * 420, 0);
+                        if (keys['ArrowUp']) rotateCamera(0, -turnSpd * 280);
+                        if (keys['ArrowDown']) rotateCamera(0, turnSpd * 280);
+                    }
+
+                    const targetFov = state.isADS ? getCurrentPlayerWeapon().zoomFov : 72;
+                    if (Math.abs(camera.fov - targetFov) > 0.1) {
+                        camera.fov += (targetFov - camera.fov) * 14 * dt;
+                        camera.updateProjectionMatrix();
+                    }
+
+                    if (!state.shopOpen) {
+                        const bladeBonus = state.activeSlot === 3 ? 1.25 : 1.0;
+                        const skillBonus = state.buffTimers.speed > 0 ? 1.35 : 1.0;
+                        const moveSpeed = 6.8 * bladeBonus * skillBonus;
+
+                        const forward = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
+                        const right = new THREE.Vector3(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
+                        const wish = new THREE.Vector3();
+
+                        if (keys['KeyW']) wish.add(forward);
+                        if (keys['KeyS']) wish.sub(forward);
+                        if (keys['KeyD']) wish.add(right);
+                        if (keys['KeyA']) wish.sub(right);
+
+                        if (wish.lengthSq() > 0) {
+                            wish.normalize().multiplyScalar(moveSpeed * dt);
+                            moveEntityWithCollision(state.pos, wish, 1.7, true);
+                        }
+                    }
+
+                    const feetY = state.pos.y - 1.7;
+                    const groundY = getGroundHeightAt(state.pos.x, state.pos.z, feetY);
+                    if (feetY > groundY || state.velY > 0) {
+                        state.velY -= 22 * dt;
+                        state.pos.y += state.velY * dt;
+                        if (state.pos.y - 1.7 <= groundY) {
+                            state.pos.y = groundY + 1.7;
+                            state.velY = 0;
+                            state.onGround = true;
+                        }
+                    } else {
+                        state.pos.y = groundY + 1.7;
+                        state.onGround = true;
+                    }
+
+                    camera.position.copy(state.pos);
+                } else {
+                    const aliveAllies = entities.filter(e => e.isAlly && !e.isPlayer && e.alive);
+                    if (aliveAllies.length > 0) {
+                        if (state.spectateIndex >= aliveAllies.length) state.spectateIndex = 0;
+                        const target = aliveAllies[state.spectateIndex];
+                        const backVec = new THREE.Vector3(Math.sin(target.yaw), 0, Math.cos(target.yaw)).multiplyScalar(3.4);
+                        const camGoal = target.pos.clone().add(new THREE.Vector3(0, 2.3, 0)).add(backVec);
+                        camera.position.lerp(camGoal, 10 * dt);
+                        camera.lookAt(target.pos.x - Math.sin(target.yaw) * 8, target.pos.y + 1.4, target.pos.z - Math.cos(target.yaw) * 8);
+                        updateSpectatorHUD();
+                    }
+                }
+
+                updateSkillVisuals(dt);
+                updateAI(dt);
+                renderMinimap();
+            }
+
+            // 근접 칼 리얼 3단계 베기 애니메이션 프레임 업데이트
+            if (bladeSwing.active) {
+                bladeSwing.progress += dt * 3.8;
+                const p = bladeSwing.progress;
+                const dir = bladeSwing.comboDir;
+                if (p < 0.25) {
+                    // 1단계: 뒤/위로 짧게 힘 모으기 (Wind-up)
+                    const t = p / 0.25;
+                    knifeGroup.position.set(-0.02 + dir * 0.14 * t, -0.04 + 0.1 * t, 0.08 * t);
+                    knifeGroup.rotation.set(-0.55 - 0.35 * t, 0.25 - dir * 0.55 * t, 0.18 + dir * 0.5 * t);
+                    slashArc.material.opacity = 0;
+                } else if (p < 0.62) {
+                    // 2단계: 화면을 가로지르는 빠른 대각선 베기 (Whip Slash)
+                    const t = (p - 0.25) / 0.37;
+                    knifeGroup.position.set(dir * (0.12 - 0.42 * t), 0.06 - 0.18 * t, 0.08 - 0.22 * t);
+                    knifeGroup.rotation.set(-0.9 + 1.3 * t, 0.25 - dir * (0.55 - 1.55 * t), 0.18 + dir * (0.5 - 1.4 * t));
+                    slashArc.rotation.z = dir > 0 ? 0.3 : -2.8;
+                    slashArc.material.opacity = Math.sin(t * Math.PI) * 0.78;
+                } else if (p < 1.0) {
+                    // 3단계: 부드럽게 기본 자세로 복귀 (Follow-through)
+                    const t = (p - 0.62) / 0.38;
+                    knifeGroup.position.set(dir * -0.3 * (1 - t) - 0.02 * t, -0.12 * (1 - t) - 0.04 * t, -0.14 * (1 - t));
+                    knifeGroup.rotation.set(0.4 * (1 - t) - 0.55 * t, (0.25 + dir * 1.0) * (1 - t) + 0.25 * t, (0.18 - dir * 0.9) * (1 - t) + 0.18 * t);
+                    slashArc.material.opacity = 0;
+                } else {
+                    bladeSwing.active = false;
+                    knifeGroup.position.set(-0.02, -0.04, 0.0);
+                    knifeGroup.rotation.set(-0.55, 0.25, 0.18);
+                    slashArc.material.opacity = 0;
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            buildRandomMap();
+            animate();
+        };
+    </script>
+</body>
+</html>
